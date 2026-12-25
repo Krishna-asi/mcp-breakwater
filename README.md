@@ -223,6 +223,7 @@ Run `audit --blocked` to see all of them.
 - **It does not mask everything.** Names, street addresses and most passwords have no reliable pattern.
 - **It does not detect prompt injection.**
 - **Only local servers.** It works with servers that the client starts with a command (stdio), not with remote ones over HTTP.
+- It adds a few milliseconds to each call, and more to large responses: 60 to 90 ms per MB on a laptop. `npm run bench` measures it.
 
 ## Development
 

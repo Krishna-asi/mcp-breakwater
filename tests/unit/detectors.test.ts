@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DETECTORS } from "../../src/policy/schema.js";
+import { mayMatch } from "../../src/redact/detectors.js";
 import { createMasker } from "../../src/redact/masker.js";
 import { jwts, keys, pem, random } from "../fixtures/fakes.js";
 
@@ -290,5 +291,45 @@ describe.each(Object.entries(EXAMPLES))("%s", (name, { tag, masks, tricks, keeps
   it("does nothing when it is off", () => {
     const others = DETECTORS.filter((other) => other !== detector);
     for (const example of [...masks, ...tricks]) expect(mask(plain(example), others)).not.toContain(`[REDACTED:${tag}]`);
+  });
+});
+
+describe("mayMatch", () => {
+  /** What it stands for. Slower, but easy to read. */
+  const MAYBE = /@|eyJ|(?:\d\D*){7}|[\w.+/=-]{20}/i;
+
+  it.each([
+    ["seven digits", "1 2 3 4 5 6 7", "1 2 3 4 5 6 x"],
+    ["seven digits on several lines", "1\n23\n4567", "1\n23\n456"],
+    ["20 characters of a token", `(${"aZ_.+/=-9b".repeat(2)})`, "aZ_.+/=-9b aZ_.+/=-9"],
+    ["an @", "a@b", "a\uFF20b"],
+    ["eyJ in any case", "x EYj", "e yJ, eJy, yJ"],
+  ])("finds %s", (_, yes, no) => {
+    expect([mayMatch(yes), mayMatch(no)]).toEqual([true, false]);
+  });
+
+  it("agrees with the regex on every character", () => {
+    for (let code = 0; code <= 0xffff; code++) {
+      const char = String.fromCharCode(code);
+      for (const text of [char, char.repeat(7), char.repeat(20), `ey${char}`, `e${char}j`, `${char}yj`, `${"a".repeat(10)}${char}${"a".repeat(9)}`]) {
+        if (mayMatch(text) !== MAYBE.test(text)) expect.fail(`differs for ${JSON.stringify(text)}`);
+      }
+    }
+  });
+
+  it("agrees with the regex on many texts", () => {
+    const pieces = ["e", "y", "J", "E", "Y", "j", "1", "23", " ", "\n", "-", "/", "word", "aaaaaaaa", "é", "٣", "\u{1F600}", ",", "@"];
+    let seed = 1;
+    // The same texts each time, so that a failure can be repeated.
+    const next = (below: number) => (seed = (seed * 48271) % 2147483647) % below;
+    let found = 0;
+    for (let i = 0; i < 50_000; i++) {
+      // Without the @ in most texts, because it decides on its own.
+      const text = Array.from({ length: next(26) }, () => pieces[next(pieces.length - (i % 10 ? 1 : 0))]).join("");
+      if (mayMatch(text) !== MAYBE.test(text)) expect.fail(`differs for ${JSON.stringify(text)}`);
+      if (mayMatch(text)) found++;
+    }
+    expect(found).toBeGreaterThan(5_000);
+    expect(found).toBeLessThan(45_000);
   });
 });

@@ -3,10 +3,13 @@
 
 /** Whether a text matches a pattern in which * stands for any characters. Case matters. */
 export function matchesWildcard(pattern: string, text: string): boolean {
+  const star = pattern.indexOf("*");
+  if (star === -1) return text === pattern;
+  // Most patterns end here, before the slower part.
+  if (!text.startsWith(pattern.slice(0, star))) return false;
   const [first = "", ...parts] = pattern.split("*");
-  const last = parts.pop();
-  if (last === undefined) return text === first;
-  if (text.length < first.length + last.length || !text.startsWith(first) || !text.endsWith(last)) return false;
+  const last = parts.pop()!;
+  if (text.length < first.length + last.length || !text.endsWith(last)) return false;
   const end = text.length - last.length;
   let from = first.length;
   for (const part of parts) {

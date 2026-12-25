@@ -1,6 +1,6 @@
 # Progress
 
-Current phase: **Phase 2.** M1 to M7 are done, and M8 has not started. M7 has not run in CI yet. Updated 2026-12-25.
+Current phase: **Phase 2.** M1 to M8 are done, and M9 has not started. M8 has not run in CI yet. Updated 2026-12-25.
 
 ## Milestones
 
@@ -13,26 +13,26 @@ Current phase: **Phase 2.** M1 to M7 are done, and M8 has not started. M7 has no
 | 2 | M4: rule engine, SQL check, path jail | Done 2026-12-25 |
 | 2 | M5: approval gate | Done 2026-12-25 |
 | 2 | M6: audit log | Done 2026-12-25 |
-| 2 | M7: setup commands | Done 2026-12-25, waiting for approval |
-| 2 | M8: benchmarks | Next |
-| 3 | M9 to M11 | Not started |
+| 2 | M7: setup commands | Done 2026-12-25 |
+| 2 | M8: benchmarks | Done 2026-12-25, waiting for approval |
+| 3 | M9 to M11 | Next |
 | 4 | M12 to M14 | Not started, except the CI workflow, which was added early |
 | 5 | M15, M16 | Not started |
 
 ## Tests
 
-| Suite | M7 on Windows 11, Node 25.2.1 | M6 in CI, Node 20 and 22 |
+| Suite | M8 on Windows 11, Node 25.2.1 | M7 in CI, Node 20 and 22 |
 |---|---|---|
-| Unit | 803 passed | Ubuntu and macOS: 734 passed, 25 skipped. Windows: 759 passed |
-| Integration (real child processes) | 229 passed, 9 skipped | Ubuntu and macOS: 201 passed, 1 skipped. Windows: 196 passed, 6 skipped |
+| Unit | 810 passed | Ubuntu and macOS: 778 passed, 25 skipped. Windows: 803 passed |
+| Integration (real child processes) | 229 passed, 9 skipped | Ubuntu and macOS: 236 passed, 2 skipped. Windows: 229 passed, 9 skipped |
 
-[Last CI run](https://github.com/Krishna-asi/mcp-breakwater/actions/runs/51856013942), on `93471b9` (M6): all six jobs passed.
+[Last CI run](https://github.com/Krishna-asi/mcp-breakwater/actions/runs/51858715986), on `480e33e` (M7): all six jobs passed.
 
 [The first CI run of M5](https://github.com/Krishna-asi/mcp-breakwater/actions/runs/51850821858), on `e1f3fc8`, passed on Ubuntu and macOS and failed on Windows. It found a real bug: the proxy crashed if `approve` asked about a call at the moment it was decided. This is fixed and has its own test.
 
-The 9 tests skipped on Windows cover SIGTERM, SIGINT and SIGHUP, which it does not have, file permissions and links, and the questions of `approve` and `wrap` in a real terminal. `approve` and `init` were tried by hand on Windows, in a pseudo-terminal. Ubuntu and macOS skip 25 unit tests about Windows drives and file names, and one integration test about Windows short names.
+The 9 tests skipped on Windows cover SIGTERM, SIGINT and SIGHUP, which it does not have, file permissions and links, and the questions of `approve` and `wrap` in a real terminal. `approve` and `init` were tried by hand on Windows, in a pseudo-terminal. Ubuntu and macOS skip 25 unit tests about Windows drives and file names, and two integration tests: one about Windows short names, and one about where Windows keeps the settings of Claude Desktop.
 
-To test the tests, the code was changed in one place at a time, for example by removing a check. In M2, the tests noticed 63 of 64 changes, and the last one now has its own tests. In M3, they noticed 211 of 213, and the others make no difference for realistic input. In M4, the unit tests noticed 57 of 61. One of the others has its own test since. The rest are second checks of something that is denied anyway, at least on Windows. In M5, they noticed 13 of 14. With the last one, held calls are still denied when the client leaves, only a little later. In M6, they noticed 16 of 17. The last one only saves memory. In M7, they noticed 17 of 19, and the other two now have tests. An intermittent failure also showed that `doctor` could call a good setup broken, in 3 of 190 runs. Its test secrets are now the same every time.
+To test the tests, the code was changed in one place at a time, for example by removing a check. In M2, the tests noticed 63 of 64 changes, and the last one now has its own tests. In M3, they noticed 211 of 213, and the others make no difference for realistic input. In M4, the unit tests noticed 57 of 61. One of the others has its own test since. The rest are second checks of something that is denied anyway, at least on Windows. In M5, they noticed 13 of 14. With the last one, held calls are still denied when the client leaves, only a little later. In M6, they noticed 16 of 17. The last one only saves memory. In M7, they noticed 17 of 19, and the other two now have tests. An intermittent failure also showed that `doctor` could call a good setup broken, in 3 of 190 runs. Its test secrets are now the same every time. In M8, they noticed all 5 changes to the faster masking code, which is also compared with the regex that it replaced on 50,000 texts.
 
 The M4 SQL check was also tried on 930,479 random hostile statements. It allowed 39,789 of them, which were then sent to a real SQLite or a real PostgreSQL (PGlite). 5,078 were valid SQL there, and none changed anything. MySQL was not tried this way.
 
@@ -45,7 +45,29 @@ The M3 code was also tried on:
 
 ## Benchmarks
 
-None yet for whole tool calls. Target: under 5 ms added at p99 (M8).
+`npm run bench` measures whole tool calls in about 75 seconds. It makes each call straight to a server and through the proxy, and both are real processes. Results in ms, on Windows 11 with Node 25.2.1 and an Intel Core i5-8300H laptop. The times are the higher ones of two runs:
+
+| Call, with `strict-readonly` | Added, median | Added, p99 |
+|---|---|---|
+| Tool name only | 1.0 | 2.1 |
+| SQL, preset (three databases) | 2.5 | 4.2 |
+| SQL, one named database | 1.6 | 2.9 |
+| File path | 1.8 | 2.9 |
+| Denied SQL | 0.7 | 1.8 |
+| Response of 10 KB, nothing to mask / masked | 1.6 / 2.0 | 2.7 / 4.4 |
+| Response of 30 KB, nothing to mask / masked | 2.8 / 3.7 | 4.3 / 5.2 |
+| Response of 60 KB, nothing to mask / masked | 4.5 / 6.3 | 6.1 / 10.8 |
+| Response of 100 KB, nothing to mask / masked | 7.1 / 9.8 | 11.2 / 14.3 |
+| Response of 1 MB, nothing to mask / masked | 61 / 92 | 73 / 147 |
+| Tool name only, a call every 50 ms | 2.8 | 4.7 |
+| SQL, preset, a call every 50 ms | 6.2 | 11.7 |
+
+- The target, under 5 ms at p99, is met for responses up to 10 KB if calls follow each other.
+- **After a pause, SQL calls miss it on this laptop.** The processor slows down in between: when it was kept busy during the pauses, the same whole calls took 2.9 ms, or 4.9 ms at p99.
+- From start to first answer: 60 ms without the proxy, 250 ms with it.
+- M8 made two parts faster. Masking a response of 1 MB took 91 ms before with nothing to mask, and 120 ms with values to mask. Most of what is left for SQL is the parser, which reads each query once per database.
+
+The numbers below are older, and measure single parts.
 
 Masking alone, on Windows with Node 25.2.1:
 
@@ -84,7 +106,8 @@ Startup, measured once: the config in SPEC.md section 3 took 4.7 s to the first 
 - **Neon's `run_sql` is always denied by the presets,** because its SQL is inside a `params` object, which `arg_field` cannot name yet. Proposal: allow `arg_field: params.sql`.
 - One SQL text or path that is slow to check can hold up the proxy for 2 seconds before it is denied.
 - **Most passwords are not masked.** In `postgres://admin:hunter2@db.example.com` the password is masked only because it looks like an email address. With an IP address or `localhost` it reaches the model. Proposal: a detector for passwords in URLs.
-- **Large responses miss the 5 ms target.** Masking takes about 75 ms per MB, so 5 ms are used up at about 60 KB. M8 has to say which sizes the target covers.
+- **Large responses miss the 5 ms target.** Masking takes 60 to 90 ms per MB, so the target covers responses up to 10 KB.
+- The benchmark ran on one Windows laptop. Linux and macOS were not measured.
 - **Presets will block about 3 in 10 ordinary PostgreSQL queries,** because their SQL has to pass the check for all three databases. In a sample of 20, it blocked 6, such as those with `ILIKE` or `interval '7 days'`. The config in SPEC.md section 3 is affected. Proposal, not built because it needs a decision: take the database from the server's connection string, such as `postgresql://`.
 - `CLAUDE.md` still uses the old name `mcp-guard`.
 - `SECURITY.md` relies on GitHub's private vulnerability reporting. Turn it on in the repository settings once the repository is public.

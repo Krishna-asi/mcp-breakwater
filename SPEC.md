@@ -506,7 +506,11 @@ Exit codes: `0` success, `1` runtime failure, `2` invalid policy, config or usag
 | `require_approval` over local HTTP | Works on all three platforms with no dependencies | Same-user processes are trusted |
 | Rules are order-independent | Reordering a file cannot open a hole | Exceptions to a deny must be written into its patterns or `match.args` |
 
-Performance target: under 5 ms added per tool call at p99, measured in M8.
+Performance target: under 5 ms added per tool call at p99, for responses up to 10 KB. `npm run bench` measures it with real processes and calls made one right after another. The target does not cover:
+
+- **Larger responses.** Masking has to read all of the text, which takes 60 to 90 ms per MB.
+- **Computers that save power between calls.** On the test laptop, an SQL call after a pause took up to 12 ms, because the processor had slowed down.
+- **The start.** The proxy adds about 0.2 s until the first answer.
 
 ## 13. Testing rules
 

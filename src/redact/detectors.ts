@@ -387,8 +387,39 @@ const PERSONAL_DATA: Group = {
 };
 const RANDOM: Group = { high_entropy: ["HIGH_ENTROPY", findRandomTokens] };
 
-/** Every match of a built-in detector has an @, seven digits, "eyJ", or 20 of these characters in a row. */
-const MAYBE = /@|eyJ|(?:\d\D*){7}|[\w.+/=-]{20}/i;
+/** For each ASCII character: 1 if it is a digit, 2 if a long token can have it, 4 if fold() has to look at it. */
+const TRAITS = Uint8Array.from({ length: 128 }, (_, code) => {
+  const char = String.fromCharCode(code);
+  return (/\d/.test(char) ? 1 : 0) | (/[\w.+/=-]/.test(char) ? 2 : 0) | (/[\\%&\x1B]/.test(char) ? 4 : 0);
+});
+
+/**
+ * Whether a built-in detector could match. Every match has an @, seven digits, "eyJ", or 20 characters
+ * of a token in a row. Nearly every text stops here, so this is a loop: a regex takes several times as long.
+ */
+export function mayMatch(text: string): boolean {
+  let [digits, run] = [0, 0];
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i);
+    if (code === 64) return true;
+    const traits = code < 128 ? TRAITS[code]! : 0;
+    if (traits & 1 && ++digits === 7) return true;
+    run = traits & 2 ? run + 1 : 0;
+    if (run === 20) return true;
+    // "eyJ" in any case. Setting this bit makes an ASCII letter lower case.
+    if ((code | 32) === 106 && run >= 3 && (text.charCodeAt(i - 1) | 32) === 121 && (text.charCodeAt(i - 2) | 32) === 101) return true;
+  }
+  return false;
+}
+
+/** Whether fold() would return a text as it is. */
+function isPlain(text: string): boolean {
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i);
+    if (code >= 128 || TRAITS[code]! & 4) return false;
+  }
+  return true;
+}
 
 export type Finder = (text: string, options?: { label?: string; skipRandom?: boolean }) => Match[];
 
@@ -412,7 +443,7 @@ export function createFinder({ detectors, custom_patterns }: Policy["egress_reda
       }
     }
     const { plain, locate } = fold(text);
-    if (!MAYBE.test(plain)) return merge(found);
+    if (!mayMatch(plain)) return merge(found);
 
     const head = label && `${label}: `;
     const search = (group: typeof secrets, where: string) =>
@@ -485,6 +516,7 @@ const PADDING = "\u206F";
  * returns a function that finds a part of the result in the original text.
  */
 function fold(text: string): { plain: string; locate: (start: number, end: number) => Range } {
+  if (isPlain(text)) return { plain: text, locate: (start, end) => [start, end] };
   // Every replacement is as long as the original. Its padding is invisible, so it is removed below.
   let padded = text;
   if (/[\\%&]/.test(padded)) padded = padded.replace(CODE, decode);
