@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { keys, pem } from "../fixtures/fakes.js";
-import { MOCK_SERVER, ProxyProcess, tempDir } from "./harness.js";
+import { MOCK_SERVER, ProxyProcess, tempDir, until } from "./harness.js";
 
 function policy(text: string): string[] {
   const file = join(tempDir(), "policy.yaml");
@@ -148,7 +148,10 @@ describe("a message that cannot be masked", () => {
 
     // The server hears about its own request, and the client does not.
     expect(await sendBig(`{"jsonrpc":"2.0","id":"mine","method":"sampling/createMessage","params":{${secret}}}\n`)).toBe("");
-    expect(received().filter((line) => line.includes('"error":'))).toEqual([error('"mine"')]);
+    // It can answer the call that ends sendBig before it reads the error, so this waits.
+    const errors = () => received().filter((line) => line.includes('"error":'));
+    await until(() => errors().length > 0, "the server to receive the error");
+    expect(errors()).toEqual([error('"mine"')]);
 
     expect(proxy.stderr.match(/Withheld a server message/g)).toHaveLength(4);
     expect(proxy.stderr + proxy.stdout).not.toMatch(/secret-value|jane|xxx/);
