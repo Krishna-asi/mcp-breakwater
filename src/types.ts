@@ -1,8 +1,5 @@
-/** Shared type contracts from SPEC.md. Types only: no runtime code before Phase 2. */
-
-export type Mode = "enforce" | "observe";
-
-export type RuleAction = "allow" | "deny" | "require_approval";
+/** Type contracts from SPEC.md for parts that are not built yet. */
+import type { Mode } from "./policy/schema.js";
 
 export type AuditAction =
   | "allow"

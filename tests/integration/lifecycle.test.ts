@@ -1,5 +1,5 @@
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { readFileSync } from "node:fs";
+import { delimiter, dirname, join, parse, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { installShim, isRunning, isWindows, ProxyProcess, tempDir, until } from "./harness.js";
 
@@ -74,17 +74,28 @@ describe("starting the server", () => {
     expect(await proxy.close()).toBe(0);
   });
 
+  it("runs the client config in SPEC.md, also from the top of a drive, where some clients start servers", async () => {
+    const config = /```json\n({\s+"mcpServers"[\s\S]+?)```/.exec(readFileSync("SPEC.md", "utf8"))![1]!;
+    const { command, args } = JSON.parse(config).mcpServers["prod-postgres"];
+    const separator = args.indexOf("--");
+    // npx hands the proxy everything after the package name. Enforce mode needs M3 and M4.
+    expect([command, ...args.slice(0, 2)]).toEqual(["npx", "-y", "mcp-breakwater"]);
+    const options = [...args.slice(2, separator), "--mode", "observe"];
+    const [npx, ...serverArgs] = args.slice(separator + 1);
+
+    const PATH = `${dirname(installShim(npx))}${delimiter}${process.env["PATH"]}`;
+    const proxy = new ProxyProcess([npx, ...serverArgs], options, {
+      cwd: parse(resolve()).root,
+      env: { ...process.env, PATH },
+    });
+    expect((await proxy.request(1, "argv")).result).toEqual(serverArgs);
+    expect(serverArgs).toContain("postgresql://readonly@staging.internal/app");
+  });
+
   it("reports a missing command", async () => {
     const proxy = new ProxyProcess(["no-such-command-xyz"]);
     expect(await proxy.exit).toBe(1);
     expect(proxy.stderr).toContain('Could not start "no-such-command-xyz" (ENOENT)');
     expect(proxy.stdout).toHaveLength(0);
-  });
-
-  it("refuses unknown options instead of ignoring them", async () => {
-    const pidFile = join(tempDir(), "pid");
-    const proxy = new ProxyProcess([process.execPath, "tests/fixtures/mock-server.mjs", "--pid", pidFile], ["--policy", "p.yaml"]);
-    expect(await proxy.exit).toBe(2);
-    expect(existsSync(pidFile)).toBe(false);
   });
 });

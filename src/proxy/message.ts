@@ -3,6 +3,7 @@ export type RequestId = string | number;
 
 export const PARSE_ERROR = -32700;
 export const INVALID_REQUEST = -32600;
+export const POLICY_DENIED = -31001;
 
 export type ClientCheck =
   | { ok: true; message: JsonObject }
@@ -73,8 +74,8 @@ export function checkServerLine(line: Buffer): ServerCheck {
   return { ok: true, message: value };
 }
 
-export function errorReply(id: RequestId | null, code: number, message: string): Buffer {
-  return Buffer.from(JSON.stringify({ jsonrpc: "2.0", id, error: { code, message } }));
+export function errorReply(id: RequestId | null, code: number, message: string, data?: JsonObject): Buffer {
+  return Buffer.from(JSON.stringify({ jsonrpc: "2.0", id, error: { code, message, data } }));
 }
 
 /** Keys the protocol gives meaning to, by nesting depth: envelope, then params. */
@@ -152,7 +153,7 @@ function isObject(value: unknown): value is JsonObject {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function isRequestId(value: unknown): value is RequestId {
+export function isRequestId(value: unknown): value is RequestId {
   return typeof value === "string" || typeof value === "number";
 }
 

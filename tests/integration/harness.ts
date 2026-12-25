@@ -1,6 +1,15 @@
-import { type ChildProcess, spawn } from "node:child_process";
+import { type ChildProcess, spawn, type SpawnOptions } from "node:child_process";
 import { once } from "node:events";
-import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  symlinkSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach } from "vitest";
@@ -8,6 +17,8 @@ import { afterEach } from "vitest";
 export const isWindows = process.platform === "win32";
 export const CLI = resolve("dist/cli.js");
 export const MOCK_SERVER = resolve("tests/fixtures/mock-server.mjs");
+/** Forwards everything unchanged, for tests that are not about the policy. */
+export const TRANSPARENT = ["--preset", "pii-only", "--mode", "observe"];
 
 const cleanups: (() => void)[] = [];
 afterEach(() => {
@@ -20,6 +31,12 @@ export function tempDir(prefix = "breakwater-"): string {
   return dir;
 }
 
+/** Links to a folder. The link itself is removed first, so that deleting a temp folder can never reach the target. */
+export function linkFolder(target: string, path: string): void {
+  symlinkSync(target, path, "junction");
+  cleanups.push(() => unlinkSync(path));
+}
+
 /** The built CLI running as a real process, with its output collected. */
 export class ProxyProcess {
   readonly process: ChildProcess;
@@ -30,8 +47,8 @@ export class ProxyProcess {
   /** Output not parsed yet. */
   #unread: Buffer[] = [];
 
-  constructor(serverCommand: string[], options: string[] = []) {
-    this.process = spawn(process.execPath, [CLI, ...options, "--", ...serverCommand]);
+  constructor(serverCommand: string[], options: string[] = TRANSPARENT, spawnOptions: SpawnOptions = {}) {
+    this.process = spawn(process.execPath, [CLI, ...options, "--", ...serverCommand], spawnOptions);
     this.process.stdout!.on("data", (chunk: Buffer) => {
       this.#chunks.push(chunk);
       this.#unread.push(chunk);
@@ -87,11 +104,11 @@ export class ProxyProcess {
 }
 
 /** Installs the mock server behind a script, as npm does, in a folder with awkward characters. */
-export function installShim(): string {
+export function installShim(name = "server"): string {
   const dir = join(tempDir(), "R&D (50%) it's");
   mkdirSync(dir);
   copyFileSync(MOCK_SERVER, join(dir, "server.mjs"));
-  const shim = join(dir, isWindows ? "server.cmd" : "server");
+  const shim = join(dir, isWindows ? `${name}.cmd` : name);
   const node = process.execPath;
   // No exec on POSIX: the server must be a grandchild of the proxy, as it is under npx.
   writeFileSync(

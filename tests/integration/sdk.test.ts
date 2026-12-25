@@ -1,12 +1,12 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { expect, it } from "vitest";
-import { CLI } from "./harness.js";
+import { CLI, TRANSPARENT } from "./harness.js";
 
 it("carries a session between the official SDK client and server", async () => {
   const transport = new StdioClientTransport({
     command: process.execPath,
-    args: [CLI, "--", process.execPath, "tests/fixtures/sdk-server.mjs"],
+    args: [CLI, ...TRANSPARENT, "--", process.execPath, "tests/fixtures/sdk-server.mjs"],
     stderr: "ignore",
   });
   const errors: Error[] = [];

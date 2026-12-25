@@ -1,14 +1,16 @@
 import { once } from "node:events";
 import type { Readable, Writable } from "node:stream";
+import { findDenial } from "../policy/engine.js";
+import type { Policy } from "../policy/load.js";
 import { killTree, startServer, toExitCode } from "./child.js";
 import { LineFramer, MessageTooLargeError } from "./framer.js";
-import { checkClientLine, checkServerLine, errorReply } from "./message.js";
+import { checkClientLine, checkServerLine, errorReply, isRequestId, POLICY_DENIED } from "./message.js";
 import { readChunks } from "./pipes.js";
 
 export interface ProxyOptions {
   command: string;
   args: readonly string[];
-  maxMessageBytes: number;
+  policy: Policy;
   stdin: Readable;
   stdout: Writable;
   /** Writes one diagnostic line. Must not go to stdout. */
@@ -26,7 +28,7 @@ const NEWLINE = Buffer.from("\n");
 
 /** Proxies one MCP server over stdio and resolves with the exit code to use. */
 export async function runProxy(options: ProxyOptions): Promise<number> {
-  const { stdin, stdout, log } = options;
+  const { policy, stdin, stdout, log } = options;
   const child = startServer(options.command, options.args);
   const timers: NodeJS.Timeout[] = [];
   let failed = false;
@@ -59,11 +61,19 @@ export async function runProxy(options: ProxyOptions): Promise<number> {
 
   const fromClient = async (line: Buffer) => {
     const check = checkClientLine(line);
-    if (check.ok) return writeLine(child.stdin, line);
-    log(`Rejected a client message: ${check.reason}.`);
-    if (check.reply) {
-      await writeLine(stdout, errorReply(check.id, check.code, `mcp-breakwater: ${check.reason}`));
+    if (!check.ok) {
+      log(`Rejected a client message: ${check.reason}.`);
+      if (check.reply) {
+        await writeLine(stdout, errorReply(check.id, check.code, `mcp-breakwater: ${check.reason}`));
+      }
+      return;
     }
+    const denial = policy.mode === "enforce" ? findDenial(policy, check.message) : undefined;
+    if (!denial) return writeLine(child.stdin, line);
+    const { message, ...data } = denial;
+    log(message);
+    const { id } = check.message;
+    if (isRequestId(id)) await writeLine(stdout, errorReply(id, POLICY_DENIED, message, data));
   };
   const fromServer = async (line: Buffer) => {
     const check = checkServerLine(line);
@@ -73,7 +83,7 @@ export async function runProxy(options: ProxyOptions): Promise<number> {
 
   const pump = async (name: string, source: Readable, handle: (line: Buffer) => Promise<void>) => {
     try {
-      await forEachLine(source, options.maxMessageBytes, handle);
+      await forEachLine(source, policy.defaults.max_message_bytes, handle);
     } catch (error) {
       if (error instanceof MessageTooLargeError) {
         fail(`Stopping: a ${name} ${error.message}.`);

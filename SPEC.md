@@ -21,6 +21,7 @@ mcp-breakwater is a local proxy that sits between an MCP client and one stdio MC
 | D2 | Error codes are `-31001` and `-31002` | The MCP 2026-07-28 spec says implementations MUST NOT emit `-32002`, new ones SHOULD NOT use `-32000` to `-32019`, and new codes belong outside `-32768` to `-32000` |
 | D3 | `args_sha256` is HMAC-SHA-256 with a random per-install key | A plain hash of a short argument such as an SSN can be reversed by trying every value |
 | D4 | The log is append-only, not "tamper-evident" | Anyone who can write the file can rewrite it |
+| D5 | A policy file adds rules to the preset it extends, and replaces a preset rule only by naming its ID | The strictest result wins, so an added rule cannot weaken a preset by accident |
 
 ## 2. Scope
 
@@ -41,6 +42,25 @@ HTTP transports, a hosted service or dashboard, LLM-based detection, prompt-inje
 
 ```
 npx -y mcp-breakwater --policy policy.yaml -- <cmd> [args...]
+```
+
+In a client config, the proxy goes in front of the server's own command, which does not change:
+
+```json
+{
+  "mcpServers": {
+    "prod-postgres": {
+      "command": "npx",
+      "args": [
+        "-y", "mcp-breakwater",
+        "--preset", "strict-readonly",
+        "--",
+        "npx", "-y", "@modelcontextprotocol/server-postgres",
+        "postgresql://readonly@staging.internal/app"
+      ]
+    }
+  }
+}
 ```
 
 **Framing.** Messages are UTF-8 JSON, one per line. The framer buffers bytes and splits on `\n`, so a chunk boundary inside a multi-byte character is harmless.
@@ -76,6 +96,7 @@ npx -y mcp-breakwater --policy policy.yaml -- <cmd> [args...]
 | Policy violation | Blocked | Forwarded, logged as `would_deny` |
 | Approval rule | Held | Forwarded, logged as `would_require_approval` |
 | PII or secret in a response | Masked | **Passed through unmasked**, counted in the log |
+| Malformed client message | Rejected | Rejected |
 | Invalid policy | Exit 2 | Exit 2 |
 
 Observe mode does not protect anything. It prints a warning to stderr at startup. `--mode` overrides the policy file.
@@ -161,7 +182,7 @@ rules:
     action: allow
 ```
 
-**What rules cover.** `match` lists `tools` (names for `tools/call`, where `*` matches any characters) or `resources` (URI patterns for `resources/read`), not both. Adding `args` limits the rule to calls whose arguments match the given patterns, such as `args: { environment: "^prod" }`. On a resource rule, `path_jail` takes no `arg_field`: it checks the decoded path of the `file://` URI and denies any other scheme.
+**What rules cover.** `match` lists `tools` (names for `tools/call`, ignoring case, where `*` matches any characters) or `resources` (URI patterns for `resources/read`), not both. Adding `args` limits the rule to calls whose arguments match the given regular expressions, such as `args: { environment: "^prod" }`. On a resource rule, `path_jail` takes no `arg_field`: it checks the decoded path of the `file://` URI and denies any other scheme.
 
 **Evaluation.** All matching rules are checked, and rule order never matters. The strictest result wins: `deny`, then `require_approval`, then `allow`. A failed constraint is a deny. If no rule matches, `defaults.action` applies.
 
@@ -169,44 +190,65 @@ rules:
 
 **Fixed protections.** Some keys state a protection but cannot turn it off. `on_error` accepts only `deny`, `block_multi_statement` and `block_write_ctes` accept only `true`, and `allow_statements` accepts only `["select"]`. Any other value stops the proxy from starting.
 
+**Strict parsing.** The file must be a single YAML 1.2 document. Unknown keys, duplicate keys and custom tags stop the proxy from starting. So does text with invisible characters: in double quotes, YAML turns `"\b"` into a backspace, and a pattern written that way would never match. Write `"\\b"` or `'\b'`. Patterns are JavaScript regular expressions with the `u` flag, up to 1,000 characters long.
+
 **Optional keys:**
 
-| Key | If omitted |
-|---|---|
-| `mode` | `enforce` |
-| `extends` | No preset |
-| `defaults.action` | `deny` |
-| `defaults.approval_timeout_seconds` | 30 |
-| `defaults.audit_log` | `~/.mcp-breakwater/audit.jsonl` |
-| `defaults.max_message_bytes` | 10485760 |
-| `egress_redaction`, or its `detectors` | Every built-in detector is on |
-| `replacement` in a custom pattern | `[REDACTED:<ID>]`, with the pattern's `id` in capitals |
+| Key | If omitted | Allowed values |
+|---|---|---|
+| `mode` | `enforce` | `enforce`, `observe` |
+| `extends` | No preset | A preset name |
+| `defaults.action` | `deny` | `allow`, `deny`, `require_approval` |
+| `defaults.approval_timeout_seconds` | 30 | 1 to 3600 |
+| `defaults.audit_log` | `~/.mcp-breakwater/audit.jsonl` | A path. Relative paths start at the policy file's folder |
+| `defaults.max_message_bytes` | 10485760 | 1024 to 268435456 |
+| `egress_redaction`, or its `detectors` | Every built-in detector is on | See the example above |
+| `replacement` in a custom pattern | `[REDACTED:<ID>]`, with the pattern's `id` in capitals | `[REDACTED:NAME]` |
 
-A `replacement` must have the form `[REDACTED:NAME]`. `enabled: false` forwards responses unmasked and prints a warning at startup.
+`enabled: false` forwards responses unmasked and prints a warning at startup.
 
 **Presets** (`--preset <name>`, or `extends: <name>` in the file):
 
 | Preset | Unmatched tools | Purpose |
 |---|---|---|
-| `strict-readonly` | deny | Allows common read-style tool names; SQL is read-only; resources are denied |
-| `dev-safe` | allow | Blocks SQL writes and secret file paths, requires approval for `delete_*`-style tools, masks all detectors. Used by `init` |
+| `strict-readonly` | deny | Allows tools named like `get*`, `list*` or `search*`, unless the name also says it writes. SQL is read-only, common file tools can only read inside the project folder, and resources are denied |
+| `dev-safe` | allow | Blocks SQL writes, keeps common file tools inside the project folder and away from secret files, and requires approval for tools named like `delete_*`. Used by `init` |
 | `pii-only` | allow | Masks responses only |
 
-Presets match common tool and argument names. A server with unusual names needs its own rules.
+All three mask with every detector. Presets match common tool and argument names. A server with unusual names needs its own rules.
+
+**Extending a preset.** With `extends`, the preset's rules and the file's rules all apply. Preset rule IDs start with the preset's name, as in `dev-safe/sql`, and a rule in the file with the same ID replaces that rule. An ID with a `/` that names no rule of the preset stops the proxy from starting. Settings in the file replace the preset's one key at a time, so a `detectors` list replaces the whole list.
+
+```yaml
+version: "1"
+extends: strict-readonly
+rules:
+  - id: strict-readonly/sql   # replaces the preset's rule, which has to work for every database
+    match:
+      tools: ["query"]
+    constraints:
+      sql_readonly_ast:
+        arg_field: sql
+        dialect: postgresql
+    action: allow
+```
 
 ### 5.1 SQL read-only check (`sql_readonly_ast`)
 
 - `dialect` is required: `postgresql`, `mysql` or `sqlite`. Databases disagree on where comments and strings end, so checking against the wrong one can let a write through.
+- `dialect` can also be a list. SQL must then pass the check for every database in it. Presets cannot know the database, so they list all three. This blocks some harmless queries, such as those with PostgreSQL's `ILIKE`, until a rule names the database.
 - **Before parsing,** denies SQL with a `;` anywhere but the end, a comment, or a backslash directly before a quote, even inside a string value. The parser misreads some of these. In all three dialects it takes `SELECT '\'; DELETE FROM users; --'` for a single `SELECT`, but SQLite runs the `DELETE`.
-- Parses the statement for the configured dialect and allows only a single `SELECT`, including `WITH ... SELECT`.
+- Parses the statement for each configured dialect and allows only a single `SELECT`, including `WITH ... SELECT`.
 - **Anything that does not parse is denied.** Some valid but unusual queries will be blocked.
 - Denies stacked statements, mutations anywhere in the tree including CTEs, `SELECT ... INTO`, locking reads, `EXPLAIN ANALYZE`, `PRAGMA`, `ATTACH` and `COPY`.
 - Denies a built-in list of functions with side effects, such as `pg_read_file`, `lo_export`, `setval`, `dblink` and `load_extension`. The list cannot cover user-defined functions, so a read-only database role is still recommended.
 
 ### 5.2 Path jail (`path_jail`)
 
-- `allowed_roots` are relative to the policy file's folder, not the working directory, because a client can start a server in `/`. With a preset and no file, the working directory is used. A root that is a whole drive or file system stops the proxy from starting.
-- Resolves `..` and symlinks with `fs.realpath`. For a file that does not exist yet, it resolves the nearest existing parent.
+- `allowed_roots` are relative to the policy file's folder, not the working directory, because a client can start a server in `/`. With a preset and no file, the working directory is used.
+- A root in the file that is a whole drive or file system stops the proxy from starting.
+- A preset allows only the project folder. If that would be a whole drive, the home folder or a folder above it, the preset allows no files and prints a warning at startup. Servers without file tools still work.
+- Resolves `..`, symlinks and Windows short names with `fs.realpath.native`. Plain `fs.realpath` keeps short names, and `ENV~1` opens `.env`. For a file that does not exist yet, it resolves the nearest existing parent.
 - Relative paths in a call resolve against the proxy's working directory, which the server inherits.
 - `deny_globs` are checked against both the requested and the resolved path. A pattern ending in `/**` also covers the folder itself.
 - Rejects null bytes and, on Windows, UNC paths, device names and alternate data streams. Windows comparisons ignore case.
@@ -250,7 +292,7 @@ Each approval covers one call. Under MCP 2026-07-28, a tool that asks for more i
 {"jsonrpc":"2.0","id":7,"error":{"code":-31001,"message":"Blocked by mcp-breakwater rule 'db-readonly-ast': DELETE is not allowed, only SELECT.","data":{"rule_id":"db-readonly-ast","reason":"sql_not_read_only"}}}
 ```
 
-Messages name the rule and reason and never repeat argument values. MCP clients may, but do not have to, show protocol errors to the model.
+If no rule matches, `rule_id` is `default` and `reason` is `no_matching_rule`. Messages name the rule and reason and never repeat argument values. MCP clients may, but do not have to, show protocol errors to the model.
 
 ## 9. Audit log
 
@@ -314,7 +356,7 @@ Restart Claude Code to start using it.
 | `audit` | Prints the audit log as a table | `--tail`, `--blocked`, `--redacted`, `--json` |
 | `approve` | Waits for held calls and asks for a decision; needs a terminal | |
 | `doctor` | Validates the policy and configs, and tests interception | `--policy`, `--json` |
-| *(none)* `-- <cmd>` | Runs the proxy | `--policy`, `--preset`, `--mode` |
+| *(none)* `-- <cmd>` | Runs the proxy | `--policy` or `--preset` (one is required), `--mode` |
 
 - `wrap` never wraps a server twice and writes absolute policy paths, because clients start servers from varying folders.
 - `wrap --undo` unwraps the entries in place, so later edits to the config survive.
