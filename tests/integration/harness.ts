@@ -1,0 +1,110 @@
+import { type ChildProcess, spawn } from "node:child_process";
+import { once } from "node:events";
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { afterEach } from "vitest";
+
+export const isWindows = process.platform === "win32";
+export const CLI = resolve("dist/cli.js");
+export const MOCK_SERVER = resolve("tests/fixtures/mock-server.mjs");
+
+const cleanups: (() => void)[] = [];
+afterEach(() => {
+  for (const cleanup of cleanups.splice(0).reverse()) cleanup();
+});
+
+export function tempDir(prefix = "breakwater-"): string {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  cleanups.push(() => rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
+  return dir;
+}
+
+/** The built CLI running as a real process, with its output collected. */
+export class ProxyProcess {
+  readonly process: ChildProcess;
+  readonly exit: Promise<number | null>;
+  stdout = Buffer.alloc(0);
+  stderr = "";
+
+  constructor(serverCommand: string[], options: string[] = []) {
+    this.process = spawn(process.execPath, [CLI, ...options, "--", ...serverCommand]);
+    this.process.stdout!.on("data", (chunk: Buffer) => (this.stdout = Buffer.concat([this.stdout, chunk])));
+    this.process.stderr!.on("data", (chunk: Buffer) => (this.stderr += chunk));
+    this.exit = once(this.process, "close").then(([code]) => code as number | null);
+    cleanups.push(() => this.process.kill("SIGKILL"));
+  }
+
+  static mock(...serverArgs: string[]): ProxyProcess {
+    return new ProxyProcess([process.execPath, MOCK_SERVER, ...serverArgs]);
+  }
+
+  write(data: string | Buffer): void {
+    this.process.stdin!.write(data);
+  }
+
+  request(id: number | string, method: string, params: unknown = {}): Promise<any> {
+    this.write(`${JSON.stringify({ jsonrpc: "2.0", id, method, params })}\n`);
+    return this.reply(id);
+  }
+
+  /** Everything on stdout so far. Throws if any line is not JSON-RPC. */
+  messages(): any[] {
+    const complete = this.stdout.subarray(0, this.stdout.lastIndexOf(10) + 1).toString();
+    return complete
+      .split("\n")
+      .slice(0, -1)
+      .map((line) => {
+        const message = JSON.parse(line);
+        if (message.jsonrpc !== "2.0") throw new Error(`not JSON-RPC: ${line}`);
+        return message;
+      });
+  }
+
+  async reply(id: number | string | null): Promise<any> {
+    return until(() => this.messages().find((message) => message.id === id), `a reply to ${id}; stderr: ${this.stderr}`);
+  }
+
+  /** Closes stdin, as a client does to shut a server down. */
+  close(): Promise<number | null> {
+    this.process.stdin!.end();
+    return this.exit;
+  }
+}
+
+/** Installs the mock server behind a script, as npm does, in a folder with awkward characters. */
+export function installShim(): string {
+  const dir = join(tempDir(), "R&D (50%) it's");
+  mkdirSync(dir);
+  copyFileSync(MOCK_SERVER, join(dir, "server.mjs"));
+  const shim = join(dir, isWindows ? "server.cmd" : "server");
+  const node = process.execPath;
+  // No exec on POSIX: the server must be a grandchild of the proxy, as it is under npx.
+  writeFileSync(
+    shim,
+    isWindows
+      ? `@"${node}" "%~dp0server.mjs" %*\r\n`
+      : `#!/bin/sh\n"${node}" "$(dirname "$0")/server.mjs" "$@"\nexit $?\n`,
+  );
+  chmodSync(shim, 0o755);
+  return shim;
+}
+
+export async function until<T>(probe: () => T | undefined | false, what: string, timeoutMs = 10_000): Promise<T> {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const value = probe();
+    if (value !== undefined && value !== false) return value;
+    if (Date.now() > deadline) throw new Error(`timed out waiting for ${what}`);
+    await new Promise((done) => setTimeout(done, 5));
+  }
+}
+
+export function isRunning(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}

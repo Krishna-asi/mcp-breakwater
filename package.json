@@ -1,0 +1,47 @@
+{
+  "name": "mcp-breakwater",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Local, deterministic MCP proxy that enforces tool policies and masks PII and secrets. No LLM calls.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "bin": {
+    "mcp-breakwater": "dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "LICENSE",
+    "NOTICE",
+    "README.md",
+    "SECURITY.md"
+  ],
+  "scripts": {
+    "typecheck": "node node_modules/typescript/bin/tsc --noEmit",
+    "test": "node node_modules/vitest/vitest.mjs run",
+    "test:unit": "node node_modules/vitest/vitest.mjs run --project unit",
+    "test:integration": "node node_modules/vitest/vitest.mjs run --project integration",
+    "build": "node scripts/build.mjs",
+    "prepack": "npm run build"
+  },
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "security",
+    "firewall",
+    "pii",
+    "redaction",
+    "proxy"
+  ],
+  "devDependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "@types/cross-spawn": "^6.0.6",
+    "@types/node": "^20.19.43",
+    "cross-spawn": "^7.1.2",
+    "esbuild": "^0.28.2",
+    "typescript": "^7.1.2",
+    "vitest": "^4.1.12"
+  }
+}

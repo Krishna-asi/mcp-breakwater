@@ -1,0 +1,7 @@
+node_modules/
+dist/
+coverage/
+*.log
+*.jsonl
+*.breakwater-backup
+.env*
