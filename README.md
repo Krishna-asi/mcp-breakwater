@@ -5,6 +5,7 @@ A local proxy that sits between an AI client, such as Claude or Cursor, and an M
 - **Blocks risky calls.** SQL that writes, files outside your project, secret files, and web addresses you have not allowed.
 - **Asks you first.** Calls such as `delete_*` can wait until you approve them in a terminal.
 - **Masks responses.** Emails, phone numbers, SSNs, card numbers, API keys, private keys and more become tags such as `[REDACTED:EMAIL]`.
+- **Keeps a log.** Every call and what happened to it, without its arguments or response.
 - **Predictable.** Decisions come from parsers, patterns and your rules. It makes no LLM calls and no network calls of its own.
 - **Denies when in doubt.** If a check fails or nobody answers, the call is blocked.
 
@@ -13,7 +14,7 @@ AI client  -->  mcp-breakwater: check, ask  -->  MCP server
 AI client  <--  mcp-breakwater: mask        <--  MCP server
 ```
 
-> **Status: in development.** It is not on npm yet, so you run it from source. There is no audit log yet, and the planned commands `init`, `wrap`, `audit` and `doctor` do not exist yet. See [PROGRESS.md](PROGRESS.md).
+> **Status: in development.** It is not on npm yet, so you run it from source. The planned commands `init`, `wrap` and `doctor` do not exist yet. See [PROGRESS.md](PROGRESS.md).
 
 ## Install
 
@@ -110,6 +111,23 @@ Approve this call? [y/N]
 
 Only `y` or `yes` approves, and only that one call. After 30 seconds without an answer, the call is denied.
 
+### 4. See what happened
+
+```sh
+node /path/to/mcp-breakwater/dist/cli.js audit --tail 20
+```
+
+```
+TIME (UTC)           ACTION    TOOL            RULE                  MASKED   MS
+2026-12-25 10:00:03  allow     read_text_file  dev-safe/files             1  2.1
+2026-12-25 10:00:09  deny      query           dev-safe/sql               0  1.4
+2026-12-25 10:01:30  approved  delete_branch   dev-safe/destructive       0  0.6
+```
+
+Add `--blocked` or `--redacted` to see only those calls, or `--json` for every field. The log is in `~/.mcp-breakwater/audit.jsonl`. It has no arguments or responses, only a keyed hash of the arguments. It grows until you move or delete it, which you can do at any time.
+
+**To try a policy without blocking anything,** add `--mode observe` before the `--`. Nothing is blocked or masked, and the log shows what would have been, as `would_deny`. Do not leave it on, because it protects nothing.
+
 ## Write your own rules
 
 Add rules to the policy file:
@@ -175,7 +193,7 @@ The model gets an error that names the rule. The same message goes to stderr, wh
 | `-31001` | A rule denied the call | Change the rule, if the call should be allowed |
 | `-31002` | The call was not approved | Run `approve`, then try again |
 
-`--mode observe` turns off all blocking and masking, to check whether mcp-breakwater causes a problem. Do not leave it on.
+Run `audit --blocked` to see all of them.
 
 ## Limits
 

@@ -60,7 +60,6 @@ describe("a policy that loads", () => {
   it.each(Object.keys(cases))("%s", (name) => {
     expect(results[name]).toMatchObject({ code: 0, started: true });
     expect(results[name]!.stderr).toContain("Warning: observe mode protects nothing");
-    expect(results[name]!.stderr).toContain("Warning: this version does not write the audit log yet");
     expect(results[name]!.stderr).not.toContain("allows no files");
   });
 
@@ -417,7 +416,7 @@ it.each([
 it("enforces pii-only, which masks and has no rules", async () => {
   const { code, stderr, started } = await launch(["--preset", "pii-only"]);
   expect({ code, started }).toEqual({ code: 0, started: true });
-  expect(stderr).toBe("[mcp-breakwater] Warning: this version does not write the audit log yet.\n");
+  expect(stderr).toBe("");
 });
 
 describe("defaults.action", () => {
@@ -472,7 +471,6 @@ describe("defaults.action", () => {
     await proxy.reply(3);
     expect(received()).toEqual([spaced, read(2), echo(3)]);
     expect(proxy.stderr).toContain("Warning: egress_redaction is off");
-    expect(proxy.stderr).toContain("Warning: this version does not write the audit log yet");
   });
 
   it("denies nothing in observe mode, even if the file says enforce", async () => {

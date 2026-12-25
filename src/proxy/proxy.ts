@@ -1,9 +1,10 @@
 import { once } from "node:events";
 import type { Readable, Writable } from "node:stream";
 import { ApprovalGate, type Outcome } from "../approval/gate.js";
+import type { AuditAction, AuditEntry, AuditLog } from "../audit/log.js";
 import { decide, explainBlock } from "../policy/engine.js";
 import type { Policy } from "../policy/load.js";
-import { createMasker } from "../redact/masker.js";
+import { createCountingMasker, type Masked } from "../redact/masker.js";
 import { killTree, startServer, toExitCode } from "./child.js";
 import { LineFramer, MessageTooLargeError } from "./framer.js";
 import {
@@ -17,6 +18,7 @@ import {
   type JsonObject,
   NOT_APPROVED,
   POLICY_DENIED,
+  rawField,
 } from "./message.js";
 import { readChunks } from "./pipes.js";
 
@@ -24,6 +26,7 @@ export interface ProxyOptions {
   command: string;
   args: readonly string[];
   policy: Policy;
+  audit: AuditLog;
   stdin: Readable;
   stdout: Writable;
   /** Writes one diagnostic line. Must not go to stdout. */
@@ -37,13 +40,31 @@ const KILL_GRACE_MS = 500;
 /** How long to wait for remaining output once the server process has exited. */
 const DRAIN_MS = 1_000;
 
+interface Denial {
+  rule_id: string;
+  reason: string;
+  message: string;
+}
+
+/** A line of the audit log that is not complete yet. */
+interface Pending extends AuditEntry {
+  /** Tool calls and resource reads are always logged, other messages only if they were blocked or masked. */
+  isCall: boolean;
+}
+
+const AUDIT_FAILED: Denial = {
+  rule_id: "default",
+  reason: "audit_unavailable",
+  message: explainBlock("default", "the audit log cannot be written."),
+};
+
 const NOT_APPROVED_BECAUSE: Record<Exclude<Outcome, "approved" | "cancelled">, string> = {
   rejected: "the user rejected this call.",
   timeout: 'nobody approved this call in time. The user can run "mcp-breakwater approve" in a terminal before the next try.',
   unavailable: "this call needs approval, and it could not be asked for.",
 };
 
-const notApproved = (rule_id: string, outcome: keyof typeof NOT_APPROVED_BECAUSE) => ({
+const notApproved = (rule_id: string, outcome: keyof typeof NOT_APPROVED_BECAUSE): Denial => ({
   rule_id,
   reason: `approval_${outcome}`,
   message: explainBlock(rule_id, NOT_APPROVED_BECAUSE[outcome]),
@@ -53,11 +74,14 @@ const NEWLINE = Buffer.from("\n");
 
 /** Proxies one MCP server over stdio and resolves with the exit code to use. */
 export async function runProxy(options: ProxyOptions): Promise<number> {
-  const { policy, stdin, stdout, log } = options;
+  const { policy, audit, stdin, stdout, log } = options;
   const { egress_redaction: redaction } = policy;
-  const mask = policy.mode === "enforce" && redaction.enabled ? createMasker(redaction) : undefined;
+  const isEnforced = policy.mode === "enforce";
+  const mask = redaction.enabled ? createCountingMasker(redaction) : undefined;
   const child = startServer(options.command, options.args);
   const gate = new ApprovalGate(policy);
+  /** The client's requests that the server has not answered. Used only for the audit log. */
+  const inFlight = new Map<string, Pending>();
   const timers: NodeJS.Timeout[] = [];
   let failed = false;
   let stopping = false;
@@ -88,62 +112,140 @@ export async function runProxy(options: ProxyOptions): Promise<number> {
   child.stdin.on("error", () => {});
   stdout.on("error", stop);
 
+  /** Starts a line for the audit log. The caller changes what turns out differently. */
+  const describe = (message: JsonObject | undefined, text = "", unnamed = "(invalid message)"): Pending => {
+    const method = message?.["method"];
+    const params = isObject(message?.["params"]) ? message["params"] : {};
+    const isTool = method === "tools/call";
+    const isCall = isTool || method === "resources/read";
+    const name = isTool && typeof params["name"] === "string" ? params["name"] : method;
+    const args = isCall && isObject(message?.["params"]) ? rawField(rawField(text, "params") ?? "", isTool ? "arguments" : "uri") : undefined;
+    return {
+      timestamp: new Date().toISOString(),
+      tool: typeof name === "string" ? name : unnamed,
+      action: "allow",
+      rule_id: "default",
+      redactions_count: 0,
+      latency_ms: 0,
+      args_sha256: args === undefined ? null : audit.hash(args),
+      isCall,
+    };
+  };
+
   const fromClient = async (line: Buffer) => {
+    const began = performance.now();
     const check = checkClientLine(line);
+    const entry = describe(check.message, check.text);
+    const reject = (reason: string) => {
+      log(`Rejected a client message: ${reason}.`);
+      audit.write({ ...entry, action: "deny", latency_ms: performance.now() - began });
+    };
     if (!check.ok) {
-      log(`Rejected a client message: ${check.reason}.`);
+      reject(check.reason);
       if (check.reply) {
         await writeLine(stdout, errorReply(check.id, check.code, `mcp-breakwater: ${check.reason}`));
       }
       return;
     }
-    const { id, method, params } = check.message;
-    // The server never saw a held call, so it has nothing to cancel.
-    if (method === "notifications/cancelled" && isObject(params) && gate.has(toKey(params["requestId"]))) {
-      return gate.cancel(toKey(params["requestId"]));
+    const { message } = check;
+    const { id, method, params } = message;
+    if (method === "notifications/cancelled" && isObject(params)) {
+      const key = toKey(params["requestId"]);
+      // The server never saw a held call, so it has nothing to cancel.
+      if (gate.has(key)) return gate.cancel(key);
+      // The server need not answer a cancelled call.
+      record(key);
     }
     if (isRequestId(id) && gate.has(toKey(id))) {
-      log("Rejected a client message: its id belongs to a call that waits for approval.");
+      reject("its id belongs to a call that waits for approval");
       return writeLine(stdout, errorReply(id, INVALID_REQUEST, "mcp-breakwater: this id is already in use"));
     }
-    const decision = policy.mode === "enforce" ? decide(policy, check.message) : undefined;
-    if (!decision || decision.action === "allow") return writeLine(child.stdin, line);
-    if (decision.action === "deny") return refuse(id, POLICY_DENIED, decision);
+    const decision = entry.isCall && isEnforced && audit.failing ? { action: "deny" as const, ...AUDIT_FAILED } : decide(policy, message);
+    entry.latency_ms = performance.now() - began;
+    if (!decision) return forward(line, message, entry);
+    entry.rule_id = decision.rule_id;
+    if (decision.action === "allow") return forward(line, message, entry);
+    if (!isEnforced) {
+      entry.action = `would_${decision.action}`;
+      return forward(line, message, entry);
+    }
+    if (decision.action === "deny") return refuse(id, POLICY_DENIED, decision, entry);
     const rule = decision.rule_id;
     // Not awaited, so that other messages, and the one that cancels this call, still get through.
-    void hold(line, check.message, rule).catch(() => refuse(id, NOT_APPROVED, notApproved(rule, "unavailable")));
+    void hold(line, message, entry).catch(() => refuse(id, NOT_APPROVED, notApproved(rule, "unavailable"), entry));
   };
-  const refuse = async (id: unknown, code: number, denial: { rule_id: string; reason: string; message: string }) => {
+  const forward = async (line: Buffer, { id, method }: JsonObject, entry: Pending) => {
+    if (method !== undefined && isRequestId(id)) {
+      const key = toKey(id);
+      // Ids should be unique. If they are not, the first call still gets its line.
+      record(key);
+      inFlight.set(key, entry);
+    } else if (entry.isCall) {
+      audit.write(entry); // Without an id, there will be no answer.
+    }
+    await writeLine(child.stdin, line);
+  };
+  /** Logs a call without waiting for its answer any longer. */
+  const record = (key: string) => {
+    const entry = inFlight.get(key);
+    if (entry?.isCall) audit.write(entry);
+    inFlight.delete(key);
+  };
+  const refuse = async (id: unknown, code: number, denial: Denial, entry: Pending, action: AuditAction = "deny") => {
     const { message, rule_id, reason } = denial;
     log(message);
+    audit.write({ ...entry, action, rule_id });
     if (isRequestId(id)) await writeLine(stdout, errorReply(id, code, message, { rule_id, reason }));
   };
   /** Forwards a call once it is approved. */
-  const hold = async (line: Buffer, message: JsonObject, rule: string) => {
+  const hold = async (line: Buffer, message: JsonObject, entry: Pending) => {
     const { id, method, params } = message;
+    const rule = entry.rule_id;
     const { name, uri, arguments: args } = isObject(params) ? params : {};
     const call = method === "tools/call" ? { name: String(name), rule, args } : { name: method as string, rule, args: { uri } };
     log(`A call waits for approval, as rule '${rule}' asks. Run "mcp-breakwater approve" in a terminal.`);
     // Nobody waits for the answer to a message without an id, so nobody could cancel it either.
     const outcome = isRequestId(id) ? await gate.hold(toKey(id), call) : "unavailable";
-    if (outcome === "cancelled") return log("A call was cancelled while it waited for approval.");
-    if (outcome !== "approved") return refuse(id, NOT_APPROVED, notApproved(rule, outcome));
+    if (outcome === "cancelled") {
+      log("A call was cancelled while it waited for approval.");
+      return audit.write({ ...entry, action: "cancelled" });
+    }
+    if (outcome !== "approved") {
+      return refuse(id, NOT_APPROVED, notApproved(rule, outcome), entry, outcome === "unavailable" ? "deny" : outcome);
+    }
     // While the call waited, a folder in it may have become a link to somewhere else.
+    const began = performance.now();
     const now = decide(policy, message);
-    if (now?.action === "deny") return refuse(id, POLICY_DENIED, now);
+    entry.latency_ms += performance.now() - began;
+    if (now?.action === "deny") return refuse(id, POLICY_DENIED, now, entry);
+    if (audit.failing) return refuse(id, POLICY_DENIED, AUDIT_FAILED, entry);
     log(`A call was approved, as rule '${rule}' asks.`);
-    await writeLine(child.stdin, line);
+    await forward(line, message, { ...entry, action: "approved" });
   };
   const fromServer = async (line: Buffer) => {
+    const began = performance.now();
     const check = checkServerLine(line);
     if (!check.ok) return log(`Dropped ${line.length} bytes from the server's stdout: ${check.reason}.`);
-    let masked: string;
+    const { message, text } = check;
+    let masked: Masked | undefined;
     try {
-      masked = mask ? mask(check.text) : check.text;
+      masked = mask ? mask(text) : { text, count: 0 };
     } catch {
-      return withhold(check.message);
+      // In observe mode, the message is forwarded as it is.
     }
-    await writeLine(stdout, masked === check.text ? line : Buffer.from(masked));
+    const isWithheld = isEnforced && !masked;
+
+    const key = "method" in message ? undefined : toKey(message["id"]);
+    const request = key === undefined ? undefined : inFlight.get(key);
+    if (key !== undefined) inFlight.delete(key);
+    const entry = request ?? describe(message, text, "(unknown request)");
+    entry.redactions_count = masked?.count ?? 0;
+    entry.latency_ms += performance.now() - began;
+    if (isWithheld) entry.action = "withheld";
+    if (isWithheld || entry.redactions_count > 0 || request?.isCall) audit.write(entry);
+
+    if (isWithheld) return withhold(message);
+    await writeLine(stdout, !isEnforced || masked!.text === text ? line : Buffer.from(masked!.text));
   };
   /** Sends an error in place of a server message that could not be masked, to the side that waits for an answer. */
   const withhold = async ({ id, ...message }: JsonObject) => {
@@ -185,6 +287,8 @@ export async function runProxy(options: ProxyOptions): Promise<number> {
     return failed ? 1 : exitCode;
   } finally {
     gate.close();
+    // Calls that the server never answered may still have run.
+    for (const key of [...inFlight.keys()]) record(key);
     for (const timer of timers) clearTimeout(timer);
     for (const signal of signals) process.off(signal, onSignal);
   }

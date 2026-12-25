@@ -8,8 +8,17 @@ export const POLICY_DENIED = -31001;
 export const NOT_APPROVED = -31002;
 
 export type ClientCheck =
-  | { ok: true; message: JsonObject }
-  | { ok: false; code: number; reason: string; id: RequestId | null; reply: boolean };
+  | { ok: true; message: JsonObject; text: string }
+  | {
+      ok: false;
+      code: number;
+      reason: string;
+      id: RequestId | null;
+      reply: boolean;
+      /** Only if it can be read in just one way. */
+      message?: JsonObject;
+      text?: string;
+    };
 
 export type ServerCheck = { ok: true; message: JsonObject; text: string } | { ok: false; reason: string };
 
@@ -52,12 +61,12 @@ export function checkClientLine(line: Buffer): ClientCheck {
     }
     if (isResponse) return reject(INVALID_REQUEST, "message has both method and result or error", id);
     if (value["method"] === "tools/call" && id === null) {
-      return { ...reject(INVALID_REQUEST, "tools/call has no id"), reply: false };
+      return { ...reject(INVALID_REQUEST, "tools/call has no id"), reply: false, message: value, text };
     }
   } else if (!isResponse || id === null) {
     return reject(INVALID_REQUEST, "message is not a request, notification or response", id);
   }
-  return { ok: true, message: value };
+  return { ok: true, message: value, text };
 }
 
 /** Checks that a server line is a JSON-RPC object and not, for example, a startup banner. */
@@ -74,6 +83,34 @@ export function checkServerLine(line: Buffer): ServerCheck {
     return { ok: false, reason: "not a JSON-RPC 2.0 message" };
   }
   return { ok: true, message: value, text };
+}
+
+/**
+ * Returns the value of a key exactly as it is written in the text of an object. Parsing it would round
+ * large integers. The text must already have passed checkClientLine.
+ */
+export function rawField(json: string, key: string): string | undefined {
+  let depth = 0;
+  let expectKey = false;
+  let start = -1;
+  for (let i = 0; i < json.length; i++) {
+    const char = json[i]!;
+    if (char === '"') {
+      const from = i;
+      for (i++; json[i] !== '"'; i++) if (json[i] === "\\") i++;
+      if (!expectKey) continue;
+      expectKey = false;
+      if (JSON.parse(json.slice(from, i + 1)) === key) start = json.indexOf(":", i) + 1;
+    } else if (depth === 1 && (char === "," || char === "}")) {
+      if (start !== -1) return json.slice(start, i).trim();
+      expectKey = true;
+    } else if (char === "{" || char === "[") {
+      expectKey = ++depth === 1;
+    } else if (char === "}" || char === "]") {
+      depth--;
+    }
+  }
+  return undefined;
 }
 
 export function errorReply(id: RequestId | null, code: number, message: string, data?: JsonObject): Buffer {

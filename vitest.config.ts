@@ -10,6 +10,7 @@ export default defineConfig({
           include: ["tests/integration/**/*.test.ts"],
           // Builds dist/cli.js, so these tests run what users run.
           globalSetup: "tests/integration/build.ts",
+          setupFiles: "tests/integration/home.ts",
           // These spawn real child processes.
           testTimeout: 15_000,
         },

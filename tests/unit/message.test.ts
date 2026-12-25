@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkClientLine, checkServerLine, INVALID_REQUEST, PARSE_ERROR } from "../../src/proxy/message.js";
+import { checkClientLine, checkServerLine, INVALID_REQUEST, PARSE_ERROR, rawField } from "../../src/proxy/message.js";
 
 const client = (text: string | Buffer) => checkClientLine(Buffer.from(text as string));
 const call = (params: string) => `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":${params}}`;
@@ -81,4 +81,15 @@ describe("checkServerLine", () => {
     expect(ok('{"level":"info"}')).toBe(false);
     expect(ok("[]")).toBe(false);
   });
+});
+
+it.each([
+  [`{"a":{"x":1},"x": [1, {"y":"}"}] ,"z":2}`, `[1, {"y":"}"}]`],
+  [String.raw`{ "s":"\",\"x\":0", "\u0078" : 12345678901234567890 }`, "12345678901234567890"],
+  [`{"x":":,}"}`, `":,}"`],
+  [`{"a":"x","b":["x",1],"c":{"x":1}}`, undefined],
+  ["{}", undefined],
+])("finds the raw value of x in %s", (json, expected) => {
+  JSON.parse(json);
+  expect(rawField(json, "x")).toBe(expected);
 });

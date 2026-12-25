@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { DETECTORS } from "../../src/policy/schema.js";
 import { looksRandom } from "../../src/redact/detectors.js";
-import { createMasker } from "../../src/redact/masker.js";
+import { createCountingMasker, createMasker } from "../../src/redact/masker.js";
 import { keys, random } from "../fixtures/fakes.js";
 import { randomMessage } from "../fixtures/random-message.js";
 
@@ -255,4 +255,13 @@ describe("speed", () => {
     const starts = ["ghp_", "ghs_", "github_pat_", "sk-ant-", "sk-proj-", "sk-", "sk_live_", "whsec_", "ABSK", "eyJ", "aws_secret_access_key=", "-----BEGIN PRIVATE KEY-----\n", ""];
     for (const start of starts) expect(() => mask(at("result x", start + long)), start).not.toThrow();
   });
+});
+
+it("counts masked values, but not the other changes", () => {
+  const count = (json: string) => createCountingMasker({ enabled: true, detectors: [...DETECTORS], custom_patterns: [] })(json).count;
+  expect(count(structured('{"a":"x","n":12345678901234567890}'))).toBe(0);
+  expect(count(structured('{"a":"jane@example.com, bob@example.com","card":4111111111111111}'))).toBe(3);
+  // The second key also gets a number, and the inner JSON is a string.
+  expect(count(structured('{"jane@example.com":1,"bob@example.com":"[{\\"ssn\\":123456789}]"}'))).toBe(3);
+  expect(count(at("result tools [] outputSchema", {}))).toBe(0);
 });

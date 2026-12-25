@@ -70,8 +70,19 @@ const NUMBER = /-?\d[\d.eE+-]*/y;
 /** A label is read again with each value, as in an array of a million numbers, so it must be short. */
 const MAX_LABEL = 60;
 
+export interface Masked {
+  text: string;
+  /** How many values were masked. */
+  count: number;
+}
+
 /** Returns a function that masks a JSON text, which must already have passed JSON.parse. */
 export function createMasker(settings: Policy["egress_redaction"]): (message: string) => string {
+  const mask = createCountingMasker(settings);
+  return (message) => mask(message).text;
+}
+
+export function createCountingMasker(settings: Policy["egress_redaction"]): (message: string) => Masked {
   const find = createFinder(settings);
 
   function scan(json: string, next?: Field, label = ""): Edit[] {
@@ -150,7 +161,12 @@ export function createMasker(settings: Policy["egress_redaction"]): (message: st
     return edits;
   }
 
-  return (message) => replace(message, scan(message, MESSAGE));
+  return (message) => {
+    const edits = scan(message, MESSAGE);
+    // The other edits number a key or rename outputSchema.
+    const count = edits.filter(({ text }) => text.includes("[REDACTED:")).length;
+    return { text: replace(message, edits), count };
+  };
 }
 
 function fieldAt(fields: Fields | undefined, key: string): Field | undefined {

@@ -1,6 +1,6 @@
 # mcp-breakwater v0.1 specification
 
-Status: **approved 2026-12-25**, including the policy layout in section 5. M3 added detail to section 6, M4 to sections 5 and 8, and M5 to section 7.
+Status: **approved 2026-12-25**, including the policy layout in section 5. M3 added detail to section 6, M4 to sections 5 and 8, M5 to section 7, and M6 to section 9.
 
 mcp-breakwater is a local proxy that sits between an MCP client and one stdio MCP server. It checks each tool call against a policy before the server sees it, and masks PII and secrets in what the server sends back before the client sees it. Every decision comes from parsers, patterns and rules. It makes no LLM calls and no network calls of its own.
 
@@ -67,7 +67,7 @@ In a client config, the proxy goes in front of the server's own command, which d
 
 **stdout is JSON-RPC only.** All diagnostics go to stderr. The other commands print only their requested output to stdout, such as the `audit` table, and send everything else to stderr. The server's stderr is passed through **unredacted**, because it is not MCP traffic. Some clients save it to log files.
 
-**Statelessness.** Every security decision uses only the current message and the policy. The proxy keeps an in-flight map from request ID to tool name and start time, used only for audit fields. `serverInfo`, `clientInfo` and tool annotations such as `readOnlyHint` are self-reported and never affect a decision.
+**Statelessness.** Every security decision uses only the current message and the policy. The proxy keeps an in-flight map from request ID to the unfinished audit line, used only for audit fields. `serverInfo`, `clientInfo` and tool annotations such as `readOnlyHint` are self-reported and never affect a decision.
 
 **No parser disagreement.** If the proxy and server read the same JSON differently, a call could be approved as one thing and run as another. In client-to-server messages, duplicate object keys are therefore rejected. So are keys that differ only by letter case in the envelope, `params` and its direct children, because some servers, including those using Go's standard JSON library, treat `name` and `Name` as the same key. Invalid UTF-8 is rejected too. Accepted messages are forwarded byte for byte.
 
@@ -80,7 +80,7 @@ In a client config, the proxy goes in front of the server's own command, which d
 | Condition | Result |
 |---|---|
 | No `--policy` or `--preset`, or the policy file is missing, invalid, or containing unknown keys | Exit 2 before the server starts |
-| Audit log cannot be opened | Exit 2 before the server starts |
+| Audit log or its key cannot be opened | Exit 2 before the server starts, also in observe mode |
 | Audit write fails while running | Deny later tool calls |
 | Client message is malformed, a batch array, or has duplicate or ambiguous keys | Not forwarded; `-32600` or `-32700` |
 | `tools/call` sent without an `id` | Dropped and audited |
@@ -377,6 +377,7 @@ Each approval covers one call. Under MCP 2026-07-28, a tool that asks for more i
 | `invalid_request` | No proper tool name, URI or `arguments`. `rule_id` is `default` |
 | `check_failed` | A check had an error or took too long |
 | `approval_rejected`, `approval_timeout` | With `-31002`: the user said no, or nobody answered in time |
+| `audit_unavailable` | The audit log cannot be written |
 | `approval_unavailable` | With `-31002`: the call could not be held |
 
 Messages name the rule and reason and never repeat argument values. MCP clients may, but do not have to, show protocol errors to the model.
@@ -387,16 +388,30 @@ One JSON object per line, one line per tool call or resource read, plus one for 
 
 | Field | Content |
 |---|---|
-| `timestamp` | ISO 8601, UTC |
+| `timestamp` | When the message arrived. ISO 8601, UTC |
 | `mode` | `enforce` or `observe` |
-| `tool` | Tool name after redaction, or the method name if not a tool call |
-| `action` | `allow`, `deny`, `approved`, `rejected`, `timeout`, `would_deny`, `would_require_approval` |
+| `tool` | Tool name after redaction, up to 200 characters, or the method name if not a tool call. `(invalid message)` and `(unknown request)` stand for messages that have neither |
+| `action` | See below |
 | `rule_id` | Deciding rule, or `default` |
 | `redactions_count` | Values masked, or in observe mode, values that would be masked |
-| `latency_ms` | Time spent in the proxy, excluding the server and approval wait |
-| `args_sha256` | HMAC-SHA-256 of the arguments as sent. The key is created on first run in `~/.mcp-breakwater/audit.key` |
+| `latency_ms` | Time spent in the proxy, excluding the server, the approval wait and the write to this log |
+| `args_sha256` | HMAC-SHA-256 of the arguments, or of a resource's URI, exactly as sent. `null` if there are none. The key is created on first run in `~/.mcp-breakwater/audit.key` |
+
+| Action | Meaning |
+|---|---|
+| `allow` | Forwarded. For a message that is not a call: forwarded after masking |
+| `deny` | Blocked by a rule, a failed check or an invalid message, or because it could not be held for approval |
+| `approved`, `rejected`, `timeout` | What became of a call that needed approval |
+| `cancelled` | The client cancelled a call while it waited for approval |
+| `withheld` | The call ran, but its response could not be checked and was not forwarded |
+| `would_deny`, `would_require_approval` | Observe mode only |
 
 Raw arguments, response content and matched values are never written.
+
+- **When a line is written.** At the server's answer, because only then is `redactions_count` known. So lines are not always in order of time. A call that the client cancels, or that was never answered when the proxy ends, gets its line then, with a count of 0.
+- **What can be missing.** If the proxy is killed, calls that were still running have no line. Lines that the server prints to stdout and that are not JSON-RPC are noted on stderr only.
+- **If a write fails** in enforce mode, tool calls and resource reads are denied with `audit_unavailable`. The proxy tries to log each denied call, and allows calls again after the first line that works. The call whose line failed has already run. In observe mode, calls go on and a warning is printed.
+- **The file** is opened for each line, so it can be moved or deleted at any time. Several proxies can share it. It is never shortened or rotated. On Linux and macOS, only the user can read it.
 
 ## 10. Threat matrix
 
@@ -440,13 +455,14 @@ Restart Claude Code to start using it.
 |---|---|---|
 | `init` | Creates `policy.yaml`, then runs `wrap` and `doctor` | `--preset`, `--yes` |
 | `wrap [server...]` | Backs up and edits client configs | `--client claude-desktop\|claude-code\|cursor`, `--config <path>`, `--dry-run`, `--undo`, `--yes` |
-| `audit` | Prints the audit log as a table | `--tail`, `--blocked`, `--redacted`, `--json` |
+| `audit` | Prints the audit log as a table | `--tail <n>`, `--blocked`, `--redacted`, `--json`, `--policy` |
 | `approve` | Waits for held calls and asks for a decision; needs a terminal | |
 | `doctor` | Validates the policy and configs, and tests interception | `--policy`, `--json` |
 | *(none)* `-- <cmd>` | Runs the proxy | `--policy` or `--preset` (one is required), `--mode` |
 
 - `wrap` never wraps a server twice and writes absolute policy paths, because clients start servers from varying folders.
 - `wrap --undo` unwraps the entries in place, so later edits to the config survive.
+- `audit` prints every line unless filtered. `--blocked` and `--redacted` together show both kinds, and `--blocked` includes what observe mode would have stopped. `--policy` finds the log of a policy that sets `audit_log`. Damaged lines are skipped and counted on stderr.
 - `doctor` tests the policy against a built-in test server. It starts your own servers only to list their tools and never calls those tools.
 - Each error states the field, the reason and a one-line fix:
 
@@ -479,7 +495,6 @@ One folder per area:
 
 ```
 src/
-  types.ts     shared type contracts
   cli/         commands and argument parsing
   proxy/       framing, child process, message routing   (M1)
   policy/      schema, loading, presets, rule engine     (M2, M4)

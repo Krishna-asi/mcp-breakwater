@@ -152,8 +152,8 @@ describe("a call that needs approval", () => {
     expect(first.received()).toEqual([]);
     expect(files()).toEqual([]);
 
-    rmSync(join(home, ".mcp-breakwater"), { recursive: true });
-    writeFileSync(join(home, ".mcp-breakwater"), "a file where the folder should be");
+    rmSync(runFolder(), { recursive: true });
+    writeFileSync(runFolder(), "a file where the folder should be");
     const second = start();
     second.proxy.write(`${call(1)}\n`);
     expect(await second.proxy.reply(1)).toMatchObject(refused("ask", "approval_unavailable"));
