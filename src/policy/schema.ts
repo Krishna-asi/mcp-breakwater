@@ -108,7 +108,13 @@ const toolName = text.regex(
   problem("not a tool name or pattern", "use * for any characters, as in delete_*; no other character is special"),
 );
 
-const glob = text.regex(/^[^\\]+$/, problem("contains a backslash", "use / between folders, also on Windows"));
+const noWildcardsButStars = problem("only * and ** are special here", "list each variant, and use * for any characters");
+const glob = text
+  .regex(/^[^\\]+$/, problem("contains a backslash", "use / between folders, also on Windows"))
+  .regex(/^[^?[\]{}!]+$/, noWildcardsButStars)
+  .refine((value) => !/(?:^|\/)\.\.(?:\/|$)/.test(value), problem('contains ".."', "start at an allowed root, or at / or ~/"));
+/** The URI of a resource, in which * and ** work as they do in a glob. */
+const uriPattern = text.regex(/^[^\s\\[\]{}]+$/, noWildcardsButStars);
 
 /** A host name, stored the way the URL parser writes it, so that both sides compare equal. */
 const domain = text.transform((value, ctx) => {
@@ -146,7 +152,7 @@ const rule = object({
     .refine((id) => id !== "default", problem('"default" is reserved for calls that no rule matches', "use another ID")),
   match: object({
     tools: list(toolName).exactOptional(),
-    resources: list(text).exactOptional(),
+    resources: list(uriPattern).exactOptional(),
     args: z
       .record(text, regex)
       .refine((args) => Object.keys(args).length > 0, problem("must not be empty", "add an argument, or remove the line"))

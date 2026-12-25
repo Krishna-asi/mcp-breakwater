@@ -1,6 +1,6 @@
 # mcp-breakwater v0.1 specification
 
-Status: **approved 2026-12-25**, including the policy layout in section 5. M3 added detail to section 6.
+Status: **approved 2026-12-25**, including the policy layout in section 5. M3 added detail to section 6, and M4 to sections 5 and 8.
 
 mcp-breakwater is a local proxy that sits between an MCP client and one stdio MCP server. It checks each tool call against a policy before the server sees it, and masks PII and secrets in what the server sends back before the client sees it. Every decision comes from parsers, patterns and rules. It makes no LLM calls and no network calls of its own.
 
@@ -84,7 +84,8 @@ In a client config, the proxy goes in front of the server's own command, which d
 | Audit write fails while running | Deny later tool calls |
 | Client message is malformed, a batch array, or has duplicate or ambiguous keys | Not forwarded; `-32600` or `-32700` |
 | `tools/call` sent without an `id` | Dropped and audited |
-| Error inside a policy check | Call denied |
+| Error inside a policy check, or a check that takes over 2 seconds | Call denied |
+| The policy has a rule with `require_approval`, or that is its `defaults.action` | Exit 2 until M5 builds the approval gate |
 | A server message cannot be checked for PII and secrets | Never forwarded. Whichever side waits for an answer gets error `-32603`. A notification is dropped |
 | Server prints a non-JSON line on stdout | Line dropped; its length is noted on stderr |
 | Message exceeds `max_message_bytes` | Server terminated, proxy exits 1 |
@@ -184,9 +185,16 @@ rules:
 
 **What rules cover.** `match` lists `tools` (names for `tools/call`, ignoring case, where `*` matches any characters) or `resources` (URI patterns for `resources/read`), not both. Adding `args` limits the rule to calls whose arguments match the given regular expressions, such as `args: { environment: "^prod" }`. On a resource rule, `path_jail` takes no `arg_field`: it checks the decoded path of the `file://` URI and denies any other scheme.
 
-**Evaluation.** All matching rules are checked, and rule order never matters. The strictest result wins: `deny`, then `require_approval`, then `allow`. A failed constraint is a deny. If no rule matches, `defaults.action` applies.
+**How names match.**
 
-**Constraints.** `sql_readonly_ast`, `path_jail` and `url_allowlist` are described below. `block_secrets: true` denies a call if any argument matches a secret detector. `arg_field` is one argument name or a list, because servers name the same argument differently. If a call has none of the listed arguments, or one is not a string or list of strings, the call is denied.
+- In a URI pattern, `*` stays between two slashes and `**` crosses them. Case is ignored. A URI is matched as written and as the URL parser reads it, so `file:/x` and `FILE:///x` count as `file:///x`. If only one of the two matches, the rule can deny the request but not allow it.
+- Argument names ignore case, because some servers do too.
+- An argument in `match.args` that is missing or null means that the rule does not match. Numbers, `true` and `false` are compared as text. A list or object there denies the call, because the server might still read it as the value that the rule is about.
+- If the policy has rules, a call without a proper tool name or URI is denied. So is a name with invisible characters or with spaces around it, and a call whose `arguments` are not an object.
+
+**Evaluation.** All matching rules are checked, and rule order never matters. The strictest result wins: `deny`, then `require_approval`, then `allow`. A failed constraint is a deny, also on a rule with `require_approval`. The first rule in the file that denies is the one that the error names. If no rule matches, `defaults.action` applies.
+
+**Constraints.** `sql_readonly_ast`, `path_jail` and `url_allowlist` are described below. `block_secrets: true` denies a call if any argument, at any depth, contains a secret with a known format: the detectors from `aws_access_key` to `jwt` in section 6. It does not use `high_entropy`, which would block harmless IDs, or look for PII, and it does not depend on the `detectors` list. `arg_field` is one argument name or a list, because servers name the same argument differently. If a call has none of the listed arguments, or one is not a string or list of strings, the call is denied. Every listed argument that is present is checked. Text that is itself a JSON list, object or string is denied too, because some servers would unpack it. `arg_field` cannot name a value inside another argument yet.
 
 **Fixed protections.** Some keys state a protection but cannot turn it off. `on_error` accepts only `deny`, `block_multi_statement` and `block_write_ctes` accept only `true`, and `allow_statements` accepts only `["select"]`. Any other value stops the proxy from starting.
 
@@ -206,6 +214,17 @@ rules:
 | `replacement` in a custom pattern | `[REDACTED:<ID>]`, with the pattern's `id` in capitals | `[REDACTED:NAME]` |
 
 `enabled: false` forwards responses unmasked and prints a warning at startup.
+
+**Until M5,** a policy that needs approval runs only in observe mode. This includes `dev-safe`, because of its rule for destructive tools. To enforce it now, extend it in a file and replace that rule with a deny:
+
+```
+version: "1"
+extends: dev-safe
+rules:
+  - id: dev-safe/destructive
+    match: { tools: ["*delete*", "*remove*", "*destroy*", "*purge*", "*truncate*", "drop_*", "drop-*", "*_drop_*"] }
+    action: deny
+```
 
 **Presets** (`--preset <name>`, or `extends: <name>` in the file):
 
@@ -238,10 +257,12 @@ rules:
 - `dialect` is required: `postgresql`, `mysql` or `sqlite`. Databases disagree on where comments and strings end, so checking against the wrong one can let a write through.
 - `dialect` can also be a list. SQL must then pass the check for every database in it. Presets cannot know the database, so they list all three. This blocks some harmless queries, such as those with PostgreSQL's `ILIKE`, until a rule names the database.
 - **Before parsing,** denies SQL with a `;` anywhere but the end, a comment, or a backslash directly before a quote, even inside a string value. The parser misreads some of these. In all three dialects it takes `SELECT '\'; DELETE FROM users; --'` for a single `SELECT`, but SQLite runs the `DELETE`.
+- **A lexer comes first.** It splits the text by the database's own quoting rules and denies the words `INSERT`, `UPDATE`, `DELETE`, `MERGE` and `INTO` outside quotes, because a single `SELECT` or `WITH` cannot write without one of them. This does not depend on the parser, which takes some statements that delete rows for a `SELECT`. A column with such a name has to be quoted.
+- It also denies what databases read differently: PostgreSQL's `$$text$$` and `U&"name"`, numbers that run into a word, and brackets without a partner.
 - Parses the statement for each configured dialect and allows only a single `SELECT`, including `WITH ... SELECT`.
 - **Anything that does not parse is denied.** Some valid but unusual queries will be blocked.
 - Denies stacked statements, mutations anywhere in the tree including CTEs, `SELECT ... INTO`, locking reads, `EXPLAIN ANALYZE`, `PRAGMA`, `ATTACH` and `COPY`.
-- Denies a built-in list of functions with side effects, such as `pg_read_file`, `lo_export`, `setval`, `dblink` and `load_extension`. The list cannot cover user-defined functions, so a read-only database role is still recommended.
+- Denies a built-in list of functions with side effects, such as `pg_read_file`, `lo_export`, `setval`, `dblink` and `load_extension`. Function names that start with a verb such as `delete_` or `create_` are denied too, and so is every `pg_` function and SQLite `pragma_` table that is not on a list of harmless ones. The list cannot cover all user-defined functions, so a read-only database role is still recommended.
 
 ### 5.2 Path jail (`path_jail`)
 
@@ -249,14 +270,22 @@ rules:
 - A root in the file that is a whole drive or file system stops the proxy from starting.
 - A preset allows only the project folder. If that would be a whole drive, the home folder or a folder above it, the preset allows no files and prints a warning at startup. Servers without file tools still work.
 - Resolves `..`, symlinks and Windows short names with `fs.realpath.native`. Plain `fs.realpath` keeps short names, and `ENV~1` opens `.env`. For a file that does not exist yet, it resolves the nearest existing parent.
+- `allowed_roots` are resolved again on every call. A root that has become a link to a whole drive allows nothing.
 - Relative paths in a call resolve against the proxy's working directory, which the server inherits.
-- `deny_globs` are checked against both the requested and the resolved path. A pattern ending in `/**` also covers the folder itself.
-- Rejects null bytes and, on Windows, UNC paths, device names and alternate data streams. Windows comparisons ignore case.
+- A path must pass in every way a server could read it: with `%2e` and similar codes decoded, with `~/` as the home folder, and on Linux and macOS with a link followed before the `..` after it. Links to nothing are denied, because writing through one creates its target.
+- `deny_globs` are checked against both the requested and the resolved path, and always ignore case. In them, `*` stays inside one name and `**` stands for any number of folders. Other wildcards, such as `?` or `{pem,key}`, stop the proxy from starting.
+- A glob that matches a folder covers everything in it. One without a slash, such as `.env`, matches in every folder. Other globs start at the allowed root, unless they begin with `/`, a drive or `~/`.
+- The policy file, the audit log and `~/.mcp-breakwater` are always denied, even inside an allowed root. A tool that moves or deletes the whole folder around them can still reach them.
+- Rejects control characters, URLs and paths over 4,096 characters. On Windows, also UNC paths, device names, alternate data streams, and names that end in a dot or space, because most programs ignore those. Windows comparisons ignore case.
+- `file://` URIs must start with `file:///` and have no `?` or `#`.
 
 ### 5.3 URL allowlist (`url_allowlist`)
 
 - Parses with the WHATWG URL parser and compares exact hostnames, so `npmjs.org` does not cover `registry.npmjs.org`. `*.example.com` matches subdomains but not `example.com`.
 - Only `http` and `https`. URLs with embedded credentials are denied, as are IP addresses unless listed.
+- The host must be written the way the parser returns it, apart from capitals. `%64ocs.github.com`, `0x7f.1`, full-width letters and names in other scripts are denied. Write `xn--...` for those.
+- Spaces, backslashes and invisible characters are denied.
+- Ports are not checked.
 
 ## 6. Egress redaction
 
@@ -335,7 +364,17 @@ Each approval covers one call. Under MCP 2026-07-28, a tool that asks for more i
 {"jsonrpc":"2.0","id":7,"error":{"code":-31001,"message":"Blocked by mcp-breakwater rule 'db-readonly-ast': DELETE is not allowed, only SELECT.","data":{"rule_id":"db-readonly-ast","reason":"sql_not_read_only"}}}
 ```
 
-If no rule matches, `rule_id` is `default` and `reason` is `no_matching_rule`. Messages name the rule and reason and never repeat argument values. MCP clients may, but do not have to, show protocol errors to the model.
+| `reason` | Meaning |
+|---|---|
+| `no_matching_rule` | No rule matches, and the default is not `allow`. `rule_id` is `default` |
+| `denied_by_rule` | A rule with `action: deny` |
+| `sql_not_read_only`, `sql_not_parsed` | `sql_readonly_ast` failed |
+| `path_not_allowed`, `url_not_allowed`, `secret_in_arguments` | `path_jail`, `url_allowlist` or `block_secrets` failed |
+| `missing_argument`, `invalid_argument` | A rule has to check an argument that is not there, or is not text |
+| `invalid_request` | No proper tool name, URI or `arguments`. `rule_id` is `default` |
+| `check_failed` | A check had an error or took too long |
+
+Messages name the rule and reason and never repeat argument values. MCP clients may, but do not have to, show protocol errors to the model.
 
 ## 9. Audit log
 
@@ -360,7 +399,7 @@ Raw arguments, response content and matched values are never written.
 |---|---|---|
 | Model sees PII or secrets in a tool response | **Enforced** for listed detectors | Misses the formats listed at the end of section 6, encoded or encrypted values, images, binary blobs, and secrets split across values |
 | SQL writes through a query tool | **Enforced** when the SQL argument is configured | User-defined functions with side effects; use a read-only role too |
-| Reading files outside the workspace | **Enforced** for configured path arguments | A symlink swapped between check and use; paths hidden inside other arguments, such as shell commands |
+| Reading files outside the workspace | **Enforced** for configured path arguments | A symlink swapped between check and use; servers that resolve relative paths against another folder; hard links; paths hidden inside other arguments, such as shell commands |
 | Reading files through `resources/read` | **Enforced** by URI rules and the path jail | Custom URI schemes that map to files can only be allowed or denied by pattern |
 | Sending data to unapproved domains | **Enforced** for configured URL arguments | Redirects, DNS changes, and data sent to an allowed domain |
 | Destructive calls without a human | **Enforced** by the approval gate | See the next row |
@@ -369,7 +408,7 @@ Raw arguments, response content and matched values are never written.
 | Malicious MCP server | **Not prevented** | The server runs with your privileges and can use the network or files directly. Tool names are trusted to mean what they say |
 | Prompt injection | **Not detected** | Limits what an injected instruction can do through this server only |
 | Servers or built-in tools not wrapped | **Not covered** | Each server must be wrapped |
-| Slow custom regex | **Not prevented** | Policy authors are trusted; patterns have a length limit |
+| Slow custom regex | **Limited** in `match.args`, where a check may take 2 seconds | Not limited in `custom_patterns`. Policy authors are trusted; patterns have a length limit |
 
 ## 11. CLI
 
@@ -417,7 +456,7 @@ Exit codes: `0` success, `1` runtime failure, `2` invalid policy, config or usag
 
 | Choice | Reason | Trade-off |
 |---|---|---|
-| Bundle all dependencies into the published file | `node-sql-parser` is 92 MB unpacked, too slow for a first `npx`. The three dialects we need are under 1 MB in total | Third-party license notices must ship with the bundle |
+| Bundle all dependencies into the published file | `node-sql-parser` is 92 MB unpacked, too slow for a first `npx`. The three dialects we need are under 1 MB in total (1.4 MB once bundled) | Third-party license notices must ship with the bundle |
 | Node 20 minimum | Requested, and still widely installed | Node 20 reached end of life on 2026-04-30. Vitest stays on 4.x, since 5.x needs Node 22.12+ |
 | `require_approval` over local HTTP | Works on all three platforms with no dependencies | Same-user processes are trusted |
 | Rules are order-independent | Reordering a file cannot open a hole | Exceptions to a deny must be written into its patterns or `match.args` |

@@ -138,7 +138,7 @@ function findAmbiguousKey(text: string): string | undefined {
 }
 
 /** Upper then lower also folds U+017F to "s" and U+212A to "k", as Go does. */
-function foldCase(key: string): string {
+export function foldCase(key: string): string {
   return key.toUpperCase().toLowerCase();
 }
 
@@ -150,7 +150,7 @@ function decode(line: Buffer): string | undefined {
   }
 }
 
-function isObject(value: unknown): value is JsonObject {
+export function isObject(value: unknown): value is JsonObject {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 

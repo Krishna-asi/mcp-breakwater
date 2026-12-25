@@ -32,6 +32,7 @@ describe("a policy file", () => {
       },
       egress_redaction: { enabled: true, detectors: [...DETECTORS], custom_patterns: [] },
       rules: [],
+      protected_paths: [join(homedir(), ".mcp-breakwater"), join(homedir(), ".mcp-breakwater", "audit.jsonl"), join(dir, "policy.yaml")],
       warnings: [],
     });
   });

@@ -255,6 +255,11 @@ const BAD_EDITS: Record<string, [find: string, replace: string, error: string]> 
     "        allowed_roots: [\"./\"]\n        deny_globs: ['**\\.env*'] #!\n    action: allow\n\n  - id: fs-deny-secrets-resources",
     "rules[1].constraints.path_jail.deny_globs[0]: contains a backslash",
   ],
+  "a deny glob with braces": [
+    '      tools: ["read_file", "read_text_file", "read_multiple_files", "write_file", "list_directory"]\n    constraints:\n      path_jail:\n        arg_field: ["path", "paths"]\n        allowed_roots: ["./"]\n        deny_globs: ["**/.env*", "**/*.pem"',
+    '      tools: ["read_file"]\n    constraints:\n      path_jail:\n        arg_field: ["path", "paths"]\n        allowed_roots: ["./"]\n        deny_globs: ["**/.env*", "**/*.{pem,crt}" #!\n          ',
+    "rules[1].constraints.path_jail.deny_globs[1]: only * and ** are special here",
+  ],
   "a pattern that ends with a space": [
     '      resources: ["file://**"]',
     '      resources: ["file://** "] #!',
@@ -373,16 +378,18 @@ describe("a policy that is refused as a whole", () => {
     "an argument without --": [() => ["--preset", "pii-only", "node"], "Unexpected argument 'node'"],
 
     // Enforce mode must not start while it cannot do what the policy asks.
-    "enforcing the example": [() => ["--policy", policy(EXAMPLE)], "cannot enforce this policy"],
-    "enforcing strict-readonly": [() => ["--preset", "strict-readonly"], "cannot enforce this policy"],
-    "enforcing dev-safe": [() => ["--preset", "dev-safe", "--mode", "enforce"], "does not apply rules yet"],
+    "enforcing the example": [() => ["--policy", policy(EXAMPLE)], "cannot ask for approval yet, as in saas-write-approval."],
+    "enforcing dev-safe": [
+      () => ["--preset", "dev-safe", "--mode", "enforce"],
+      "cannot ask for approval yet, as in dev-safe/destructive.",
+    ],
     "enforcing an approval by default": [
       () => ["--policy", policy(unmasked("require_approval"))],
-      "does not ask for approval yet",
+      "cannot ask for approval yet, as in defaults.action.",
     ],
     "enforcing a file set to observe": [
       () => ["--policy", policy(`mode: observe\n${unmasked("require_approval")}`), "--mode", "enforce"],
-      "does not ask for approval yet",
+      "cannot ask for approval yet, as in defaults.action.",
     ],
   };
   const results = launchAll(Object.fromEntries(Object.entries(cases).map(([name, [options]]) => [name, options])));

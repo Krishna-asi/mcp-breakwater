@@ -374,6 +374,8 @@ const SECRETS: Group = {
   openai_key: ["OPENAI_KEY", pattern(OPENAI_KEY)],
   jwt: ["JWT", pattern(JWT)],
 };
+/** The detectors of secrets with a known format. They hardly ever match anything else. */
+export const SECRET_DETECTORS = Object.keys(SECRETS) as (typeof DETECTORS)[number][];
 const PERSONAL_DATA: Group = {
   credit_card_luhn: ["CREDIT_CARD", findCards],
   ssn: ["SSN", all(pattern(SSN), pattern(SSN_LABELLED))],

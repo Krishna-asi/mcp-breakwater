@@ -94,8 +94,8 @@ async function main(argv: string[]): Promise<number> {
   if (policy.mode === "observe") {
     log("Warning: observe mode protects nothing. Every call and response is forwarded.");
   } else if (missing.length > 0) {
-    log(`This version cannot enforce this policy, because it does not ${missing.join(" or ")} yet.`);
-    log("Fix: add --mode observe. It checks the policy and starts the server, but protects nothing.");
+    log(`This version cannot enforce this policy, because it cannot ask for approval yet, as in ${missing.join(", ")}.`);
+    log("Fix: in a policy file, give these action: deny. Or add --mode observe, which protects nothing.");
     return 2;
   }
   if (!policy.egress_redaction.enabled) log("Warning: egress_redaction is off, so responses are not masked.");

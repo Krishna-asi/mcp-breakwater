@@ -1,9 +1,10 @@
 // Loads a policy from a file or a preset. Anything wrong with it throws, so the proxy cannot start.
 import { readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, isAbsolute, parse, relative, resolve, sep } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { type Document, isAlias, isMap, isSeq, LineCounter, parseDocument, visit, type YAMLError } from "yaml";
 import type * as z from "zod";
+import { isInside, isWholeDrive as isRoot } from "../guards/path.js";
 import { PRESETS } from "./presets.js";
 import {
   BACKSLASH_FIX,
@@ -33,6 +34,8 @@ export interface Policy {
   defaults: Required<NonNullable<PolicyFile["defaults"]>>;
   egress_redaction: Required<NonNullable<PolicyFile["egress_redaction"]>>;
   rules: Rule[];
+  /** What file tools must never reach: the policy file and the proxy's own folder. */
+  protected_paths: string[];
   /** What the user should know at startup, with fixes. */
   warnings: string[];
 }
@@ -53,6 +56,7 @@ export function loadPolicyFile(path: string): Policy {
   const file = source.read();
   const policy = combine(file, file.extends && readPreset(file.extends));
   const problems = resolvePaths(policy, dirname(resolve(path)), file.rules);
+  policy.protected_paths.push(resolve(path));
   if (problems.length > 0) source.fail(problems);
   return policy;
 }
@@ -194,6 +198,7 @@ function combine(file: PolicyFile, preset?: PolicyFile): Policy {
     defaults: { on_error: "deny", ...DEFAULTS, ...preset?.defaults, ...file.defaults },
     egress_redaction: { ...EGRESS_DEFAULTS, ...preset?.egress_redaction, ...file.egress_redaction },
     rules: [...inherited, ...rules],
+    protected_paths: [],
     warnings: [],
   };
 }
@@ -212,12 +217,14 @@ function resolvePaths(policy: Policy, base: string, ownRules: Rule[] = []): Prob
     return resolve(base, full);
   };
   policy.defaults.audit_log = absolute(policy.defaults.audit_log);
+  policy.protected_paths = [join(homedir(), ".mcp-breakwater"), policy.defaults.audit_log];
 
   const isProjectFolder = !isWholeDrive(base) && !isInside(realPath(homedir()), realPath(base));
   const problems: Problem[] = [];
   for (const rule of policy.rules) {
     const jail = rule.constraints?.path_jail;
     if (!jail) continue;
+    jail.deny_globs = jail.deny_globs.map((glob) => (glob.startsWith("~/") ? absolute(glob).replaceAll("\\", "/") : glob));
     const i = ownRules.indexOf(rule);
     if (i === -1 && !isProjectFolder) {
       jail.allowed_roots = [];
@@ -238,13 +245,7 @@ function resolvePaths(policy: Policy, base: string, ownRules: Rule[] = []): Prob
 }
 
 function isWholeDrive(path: string): boolean {
-  const isRoot = (folder: string) => parse(folder).root === folder;
   return isRoot(path) || isRoot(realPath(path));
-}
-
-function isInside(path: string, folder: string): boolean {
-  const rest = relative(folder, path);
-  return rest !== ".." && !rest.startsWith(`..${sep}`) && !isAbsolute(rest);
 }
 
 /** Where a path leads once its links are followed, or the path itself if it does not exist yet. */

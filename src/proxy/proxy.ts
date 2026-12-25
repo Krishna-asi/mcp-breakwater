@@ -1,6 +1,6 @@
 import { once } from "node:events";
 import type { Readable, Writable } from "node:stream";
-import { findDenial } from "../policy/engine.js";
+import { decide } from "../policy/engine.js";
 import type { Policy } from "../policy/load.js";
 import { createMasker } from "../redact/masker.js";
 import { killTree, startServer, toExitCode } from "./child.js";
@@ -79,12 +79,12 @@ export async function runProxy(options: ProxyOptions): Promise<number> {
       }
       return;
     }
-    const denial = policy.mode === "enforce" ? findDenial(policy, check.message) : undefined;
-    if (!denial) return writeLine(child.stdin, line);
-    const { message, ...data } = denial;
+    const decision = policy.mode === "enforce" ? decide(policy, check.message) : undefined;
+    if (!decision || decision.action === "allow") return writeLine(child.stdin, line);
+    const { message, rule_id, reason } = decision;
     log(message);
     const { id } = check.message;
-    if (isRequestId(id)) await writeLine(stdout, errorReply(id, POLICY_DENIED, message, data));
+    if (isRequestId(id)) await writeLine(stdout, errorReply(id, POLICY_DENIED, message, { rule_id, reason }));
   };
   const fromServer = async (line: Buffer) => {
     const check = checkServerLine(line);
