@@ -3,6 +3,7 @@ import type { Readable, Writable } from "node:stream";
 import { killTree, startServer, toExitCode } from "./child.js";
 import { LineFramer, MessageTooLargeError } from "./framer.js";
 import { checkClientLine, checkServerLine, errorReply } from "./message.js";
+import { readChunks } from "./pipes.js";
 
 export interface ProxyOptions {
   command: string;
@@ -116,8 +117,8 @@ async function forEachLine(
   handle: (line: Buffer) => Promise<void>,
 ): Promise<void> {
   const framer = new LineFramer(maxBytes);
-  for await (const chunk of source) {
-    for (const line of framer.push(chunk as Buffer)) {
+  for await (const chunk of readChunks(source)) {
+    for (const line of framer.push(chunk)) {
       if (!isBlank(line)) await handle(line);
     }
   }

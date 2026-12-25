@@ -20,6 +20,14 @@ describe("shutdown", () => {
     expect(await proxy.close()).toBe(0);
   });
 
+  it("exits cleanly when the client stops reading stdout", async () => {
+    const proxy = ProxyProcess.mock();
+    proxy.process.stdout!.destroy();
+    proxy.write('{"jsonrpc":"2.0","id":1,"method":"echo"}\n');
+    expect(await proxy.exit).toBe(0);
+    expect(proxy.stderr).not.toContain("Error");
+  });
+
   it("kills a server that ignores stdin closing", async () => {
     const { proxy, pid } = await startStubborn();
     await proxy.close();

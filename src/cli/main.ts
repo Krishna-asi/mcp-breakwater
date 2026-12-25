@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { openStdout } from "../proxy/pipes.js";
 import { runProxy } from "../proxy/proxy.js";
 
 /** Replaced with the package version by scripts/build.mjs. */
@@ -14,6 +15,7 @@ Runs an MCP server behind the proxy.
   --version   Show the version
 `;
 
+const stdout = openStdout();
 const log = (line: string) => void process.stderr.write(`[mcp-breakwater] ${line}\n`);
 
 async function main(argv: readonly string[]): Promise<number> {
@@ -22,11 +24,11 @@ async function main(argv: readonly string[]): Promise<number> {
   const [command, ...args] = separator === -1 ? [] : argv.slice(separator + 1);
 
   if (options.includes("--help")) {
-    process.stdout.write(USAGE);
+    stdout.write(USAGE);
     return 0;
   }
   if (options.includes("--version")) {
-    process.stdout.write(`${VERSION}\n`);
+    stdout.write(`${VERSION}\n`);
     return 0;
   }
   if (options[0] !== undefined) {
@@ -46,7 +48,7 @@ async function main(argv: readonly string[]): Promise<number> {
       args,
       maxMessageBytes: MAX_MESSAGE_BYTES,
       stdin: process.stdin,
-      stdout: process.stdout,
+      stdout,
       log,
     });
   } catch (error) {
@@ -61,7 +63,7 @@ process.stderr.on("error", () => {});
 
 const exitCode = await main(process.argv.slice(2));
 // Pipes are asynchronous on some platforms, so flush before exiting.
-if (process.stdout.writable) {
-  await new Promise<void>((resolve) => process.stdout.write("", () => resolve()));
+if (stdout.writable) {
+  await new Promise<void>((resolve) => stdout.write("", () => resolve()));
 }
 process.exit(exitCode);

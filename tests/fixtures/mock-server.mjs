@@ -3,6 +3,7 @@
 //   --stubborn        ignore stdin closing and SIGTERM
 //   --pid <file>      write this process's PID
 import { createHash } from "node:crypto";
+import { once } from "node:events";
 import { appendFileSync, writeFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 
@@ -24,8 +25,12 @@ const methods = {
       await sleep(1);
     }
   },
-  flood(id, { count, size }) {
-    for (let i = 0; i < count; i++) process.stdout.write(reply(`${id}-${i}`, "x".repeat(size)));
+  // Sends lines of exactly `size` bytes.
+  async flood(id, { count, size }) {
+    for (let i = 0; i < count; i++) {
+      const padding = "x".repeat(size - reply(`${id}-${i}`, "").length);
+      if (!process.stdout.write(reply(`${id}-${i}`, padding))) await once(process.stdout, "drain");
+    }
   },
   stderr(id, { text }) {
     process.stderr.write(`${text}\n`);

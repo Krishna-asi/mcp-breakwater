@@ -107,7 +107,27 @@ describe("server to client", () => {
     proxy.process.stdout!.resume();
     await proxy.reply("f-199");
     expect(proxy.messages().map((message) => message.id)).toEqual(Array.from({ length: 200 }, (_, i) => `f-${i}`));
-    expect(proxy.messages().every((message) => message.result.length === 100_000)).toBe(true);
+    expect(proxy.stdout).toHaveLength(200 * 100_000);
+  });
+
+  // On Windows, a write of 64 to 128 KB can vanish if it meets a read that is being cancelled (see pipes.ts).
+  // This client is busy for a varying time after each message, which exposes that on both sides of the proxy.
+  it("loses nothing when the client reads at an uneven pace", async () => {
+    const proxy = ProxyProcess.mock();
+    const ids = Array.from({ length: 2_000 }, (_, i) => `f-${i}`);
+    proxy.write(`{"jsonrpc":"2.0","id":"f","method":"flood","params":{"count":${ids.length},"size":70000}}\n`);
+    const reading = (async () => {
+      let messages = 0;
+      for await (const chunk of proxy.process.stdout!) {
+        if (!chunk.includes(10)) continue;
+        const busyUntil = performance.now() + (messages++ % 100) * 0.006;
+        while (performance.now() < busyUntil);
+      }
+    })();
+    await proxy.reply(ids.at(-1)!);
+    expect(proxy.messages().map((message) => message.id)).toEqual(ids);
+    await proxy.close();
+    await reading;
   });
 });
 

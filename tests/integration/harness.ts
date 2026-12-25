@@ -24,12 +24,18 @@ export function tempDir(prefix = "breakwater-"): string {
 export class ProxyProcess {
   readonly process: ChildProcess;
   readonly exit: Promise<number | null>;
-  stdout = Buffer.alloc(0);
   stderr = "";
+  readonly #chunks: Buffer[] = [];
+  readonly #messages: any[] = [];
+  /** Output not parsed yet. */
+  #unread: Buffer[] = [];
 
   constructor(serverCommand: string[], options: string[] = []) {
     this.process = spawn(process.execPath, [CLI, ...options, "--", ...serverCommand]);
-    this.process.stdout!.on("data", (chunk: Buffer) => (this.stdout = Buffer.concat([this.stdout, chunk])));
+    this.process.stdout!.on("data", (chunk: Buffer) => {
+      this.#chunks.push(chunk);
+      this.#unread.push(chunk);
+    });
     this.process.stderr!.on("data", (chunk: Buffer) => (this.stderr += chunk));
     this.exit = once(this.process, "close").then(([code]) => code as number | null);
     cleanups.push(() => this.process.kill("SIGKILL"));
@@ -48,21 +54,29 @@ export class ProxyProcess {
     return this.reply(id);
   }
 
-  /** Everything on stdout so far. Throws if any line is not JSON-RPC. */
+  /** Everything on stdout so far. */
+  get stdout(): Buffer {
+    return Buffer.concat(this.#chunks);
+  }
+
+  /** Every message so far. Throws if a line is not JSON-RPC. Parses each line once, because tests poll this. */
   messages(): any[] {
-    const complete = this.stdout.subarray(0, this.stdout.lastIndexOf(10) + 1).toString();
-    return complete
-      .split("\n")
-      .slice(0, -1)
-      .map((line) => {
-        const message = JSON.parse(line);
-        if (message.jsonrpc !== "2.0") throw new Error(`not JSON-RPC: ${line}`);
-        return message;
-      });
+    const unread = Buffer.concat(this.#unread);
+    const end = unread.lastIndexOf(10) + 1;
+    this.#unread = [unread.subarray(end)];
+    for (const line of unread.subarray(0, end).toString().split("\n").slice(0, -1)) {
+      const message = JSON.parse(line);
+      if (message.jsonrpc !== "2.0") throw new Error(`not JSON-RPC: ${line}`);
+      this.#messages.push(message);
+    }
+    return this.#messages;
   }
 
   async reply(id: number | string | null): Promise<any> {
-    return until(() => this.messages().find((message) => message.id === id), `a reply to ${id}; stderr: ${this.stderr}`);
+    return until(
+      () => this.messages().find((message) => message.id === id),
+      () => `a reply to ${id}, after ${this.messages().length} messages; stderr: ${this.stderr}`,
+    );
   }
 
   /** Closes stdin, as a client does to shut a server down. */
@@ -90,12 +104,16 @@ export function installShim(): string {
   return shim;
 }
 
-export async function until<T>(probe: () => T | undefined | false, what: string, timeoutMs = 10_000): Promise<T> {
+export async function until<T>(
+  probe: () => T | undefined | false,
+  what: string | (() => string),
+  timeoutMs = 10_000,
+): Promise<T> {
   const deadline = Date.now() + timeoutMs;
   for (;;) {
     const value = probe();
     if (value !== undefined && value !== false) return value;
-    if (Date.now() > deadline) throw new Error(`timed out waiting for ${what}`);
+    if (Date.now() > deadline) throw new Error(`timed out waiting for ${typeof what === "string" ? what : what()}`);
     await new Promise((done) => setTimeout(done, 5));
   }
 }
