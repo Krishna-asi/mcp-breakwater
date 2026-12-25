@@ -1,6 +1,6 @@
 # Progress
 
-Current phase: **Phase 2.** M1 to M5 are done, and M6 has not started. M5 has not run in CI yet. Updated 2026-12-25.
+Current phase: **Phase 2.** M1 to M5 are done, and M6 has not started. M5 failed in CI on Windows, and its fix has not run there yet. Updated 2026-12-25.
 
 ## Milestones
 
@@ -23,9 +23,11 @@ Current phase: **Phase 2.** M1 to M5 are done, and M6 has not started. M5 has no
 | Suite | M5 on Windows 11, Node 25.2.1 | M4 in CI, Node 20 and 22 |
 |---|---|---|
 | Unit | 753 passed | Ubuntu and macOS: 729 passed, 25 skipped. Windows: 754 passed |
-| Integration (real child processes) | 175 passed, 5 skipped | Ubuntu and macOS: 161 passed, 1 skipped. Windows: 159 passed, 3 skipped |
+| Integration (real child processes) | 176 passed, 5 skipped | Ubuntu and macOS: 161 passed, 1 skipped. Windows: 159 passed, 3 skipped |
 
-[Last CI run](https://github.com/Krishna-asi/mcp-breakwater/actions/runs/51849150608), on `1e9db86` (M4): all six jobs passed.
+[Last green CI run](https://github.com/Krishna-asi/mcp-breakwater/actions/runs/51849150608), on `1e9db86` (M4): all six jobs passed.
+
+[The first CI run of M5](https://github.com/Krishna-asi/mcp-breakwater/actions/runs/51850821858), on `e1f3fc8`, passed on Ubuntu and macOS and failed on Windows. It found a real bug: the proxy crashed if `approve` asked about a call at the moment it was decided. This is fixed and has its own test.
 
 The 5 tests skipped on Windows cover SIGTERM, SIGINT and SIGHUP, which it does not have, file permissions, and `approve` in a real terminal. The last was tried by hand on Windows, in a pseudo-terminal. Ubuntu and macOS skip 25 unit tests about Windows drives and file names, and one integration test about Windows short names.
 

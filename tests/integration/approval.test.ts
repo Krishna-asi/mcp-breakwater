@@ -2,6 +2,7 @@
 import { spawn, spawnSync } from "node:child_process";
 import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
+import { connect } from "node:net";
 import { join, resolve } from "node:path";
 import { PassThrough } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -245,6 +246,34 @@ describe("the channel", () => {
     }
     expect(files()).toHaveLength(2);
     expect(received()).toEqual([]);
+  });
+
+  it("survives a request that ends after the decision, and does not use it for the next call with that id", async () => {
+    const { proxy, received } = start();
+    proxy.write(`${call(1)}\n`);
+    const [channel] = (await held()) as [{ port: number; token: string }];
+    const late = ["GET /", "POST /approve"].map((action) => {
+      const socket = connect(channel.port, "127.0.0.1");
+      let answer = "";
+      socket.on("data", (chunk) => (answer += chunk)).on("error", () => {});
+      socket.write(`${action} HTTP/1.1\r\nHost: 127.0.0.1:${channel.port}\r\nAuthorization: Bearer ${channel.token}\r\n`);
+      return { finish: () => socket.write("\r\n"), answer: () => answer };
+    });
+    // Both requests have to arrive before the decision.
+    await new Promise((done) => setTimeout(done, 300));
+    await decide(channel, "/reject");
+    await proxy.reply(1);
+    proxy.write(`${call(1, { next: true })}\n`);
+    const [next] = await held();
+    for (const { finish, answer } of late) {
+      finish();
+      await until(() => answer().includes("\r\n\r\n"), "an answer");
+      expect(answer()).toMatch(/^HTTP\/1\.1 410 /);
+    }
+    expect(received()).toEqual([]);
+    await decide(next!, "/approve");
+    await until(() => received().length > 0, "the approved call");
+    expect(received()).toEqual([call(1, { next: true })]);
   });
 
   it.runIf(!isWindows)("keeps its files from other users", async () => {

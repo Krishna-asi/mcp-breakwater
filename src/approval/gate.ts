@@ -65,8 +65,12 @@ export class ApprovalGate {
       const file = join(runFolder(), `${Date.now()}-${randomBytes(8).toString("hex")}.json`);
       const server = createServer({ maxHeaderSize: 4_096 });
 
+      let port = 0;
+      const isHeld = () => this.#held.get(key) === settle;
       const settle = (outcome: Outcome) => {
-        if (!this.#held.delete(key)) return;
+        // Another call may use the same key by now.
+        if (!isHeld()) return;
+        this.#held.delete(key);
         clearTimeout(timer);
         server.close();
         server.closeIdleConnections();
@@ -94,7 +98,6 @@ export class ApprovalGate {
 
       server.on("error", () => settle("unavailable"));
       server.on("request", (request, response) => {
-        const { port } = server.address() as AddressInfo;
         const answer = (status: number, body: object) => {
           response.writeHead(status, { "content-type": "application/json", connection: "close" });
           response.end(JSON.stringify(body));
@@ -103,21 +106,23 @@ export class ApprovalGate {
         const isLocal = request.headers.host === `127.0.0.1:${port}` && request.headers.origin === undefined;
         if (!isLocal || !isEqual(request.headers.authorization ?? "", `Bearer ${token}`)) return answer(403, {});
         const action = `${request.method} ${request.url}`;
+        // The rest of a request can arrive after the decision.
+        if (!isHeld()) return answer(410, {});
         if (action === "GET /") {
           return answer(200, { ...details, secondsLeft: Math.max(0, Math.ceil((deadline - Date.now()) / 1_000)) });
         }
         if (action !== "POST /approve" && action !== "POST /reject") return answer(404, {});
-        if (!this.has(key)) return answer(410, {});
         settle(action === "POST /approve" ? "approved" : "rejected");
         answer(200, {});
       });
       server.listen({ host: "127.0.0.1", port: 0, exclusive: true }, () => {
         // It may have been cancelled in the meantime.
-        if (this.#held.get(key) !== settle) return;
+        if (!isHeld()) return;
+        port = (server.address() as AddressInfo).port;
         try {
           mkdirSync(runFolder(), { recursive: true, mode: 0o700 });
           chmodSync(runFolder(), 0o700);
-          const channel: Channel = { port: (server.address() as AddressInfo).port, token };
+          const channel: Channel = { port, token };
           writeFileSync(file, JSON.stringify(channel), { mode: 0o600, flag: "wx" });
         } catch {
           settle("unavailable");
