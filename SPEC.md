@@ -533,6 +533,8 @@ src/
   config/      client config discovery and wrapping      (M7)
 tests/
   unit/  integration/  fixtures/
+examples/
+  demo-sandbox/  a server with made-up data to try      (M9)
 ```
 
 Revisit after v0.1: HTTP transport and stronger separation between the agent and the approver.

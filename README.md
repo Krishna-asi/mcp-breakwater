@@ -28,6 +28,14 @@ npm run build
 node dist/cli.js --help
 ```
 
+## Try the demo
+
+```sh
+npm run demo
+```
+
+This sets up a small shop database with made-up customers, and shows the same calls with and without mcp-breakwater. You can then open it in Claude Code or Cursor: see [the demo's guide](examples/demo-sandbox/README.md). It does not change your own configs.
+
 ## Set up
 
 In your project folder, run:

@@ -1,0 +1,23 @@
+# The policy of the demo. Change it, restart your client, and see what happens.
+# Every option: https://github.com/Krishna-asi/mcp-breakwater/blob/main/SPEC.md#5-policy-file
+version: "1"
+
+# Checks SQL and file paths, asks before anything is deleted, and masks personal data and secrets.
+# To try what it would block without blocking anything, add: mode: observe
+extends: dev-safe
+
+defaults:
+  approval_timeout_seconds: 60
+  # Keeps the demo out of your own log.
+  audit_log: ./audit.jsonl
+
+rules:
+  # The preset allows only SQL that is safe in three databases. The demo has just one.
+  - id: dev-safe/sql
+    match:
+      tools: ["query"]
+    constraints:
+      sql_readonly_ast:
+        arg_field: sql
+        dialect: sqlite
+    action: allow

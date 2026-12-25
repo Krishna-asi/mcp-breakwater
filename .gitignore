@@ -5,3 +5,4 @@ coverage/
 *.jsonl
 *.breakwater-backup
 .env*
+examples/demo-sandbox/workspace/
