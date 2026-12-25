@@ -14,7 +14,7 @@ AI client  -->  mcp-breakwater: check, ask  -->  MCP server
 AI client  <--  mcp-breakwater: mask        <--  MCP server
 ```
 
-> **Status: in development.** It is not on npm yet, so you run it from source. The planned commands `init`, `wrap` and `doctor` do not exist yet. See [PROGRESS.md](PROGRESS.md).
+> **Status: in development.** It is not on npm yet, so you run it from source. See [PROGRESS.md](PROGRESS.md).
 
 ## Install
 
@@ -28,9 +28,29 @@ npm run build
 node dist/cli.js --help
 ```
 
+## Set up
+
+In your project folder, run:
+
+```sh
+node /path/to/mcp-breakwater/dist/cli.js init
+```
+
+It finds the MCP servers of Claude Desktop, Claude Code (`.mcp.json`) and Cursor, creates `policy.yaml`, puts the proxy in front of each server, and checks that it works. It shows what it will change and asks first. It also makes a backup of each config. Then restart your client.
+
+| Command | What it does |
+|---|---|
+| `init --client cursor` | Sets up only one client: `claude-desktop`, `claude-code` or `cursor` |
+| `wrap --dry-run` | Shows what would change |
+| `wrap my-server` | Protects one server, with the `policy.yaml` in this folder |
+| `wrap --undo` | Puts your servers' own commands back |
+| `doctor` | Checks the policy, the configs and the protected servers |
+
+Keep the mcp-breakwater folder where it is, because your configs point to it. Servers in `~/.claude.json` are not changed unless you close Claude Code and add `--config ~/.claude.json`.
+
 ## Use
 
-### 1. Put it in front of your server
+### 1. Or set it up by hand
 
 In your client's MCP config, put mcp-breakwater before the server's own command. Everything after `--` is that command, unchanged.
 
@@ -56,7 +76,7 @@ After:
       "command": "node",
       "args": [
         "/path/to/mcp-breakwater/dist/cli.js",
-        "--policy", "/path/to/project/breakwater.yaml",
+        "--policy", "/path/to/project/policy.yaml",
         "--",
         "npx", "-y", "@modelcontextprotocol/server-filesystem", "/path/to/project"
       ]
@@ -69,7 +89,7 @@ Use full paths. On Windows, write them with `/`, as in `C:/code/project`. Wrap e
 
 ### 2. Choose a policy
 
-The config above expects this file at `/path/to/project/breakwater.yaml`:
+The config above expects this file at `/path/to/project/policy.yaml`:
 
 ```yaml
 version: "1"

@@ -90,6 +90,12 @@ export function checkServerLine(line: Buffer): ServerCheck {
  * large integers. The text must already have passed checkClientLine.
  */
 export function rawField(json: string, key: string): string | undefined {
+  const range = fieldRange(json, key);
+  return range && json.slice(range.start, range.end);
+}
+
+/** Finds where the value of a key is in the text of an object, without the space around it. */
+export function fieldRange(json: string, key: string): { start: number; end: number } | undefined {
   let depth = 0;
   let expectKey = false;
   let start = -1;
@@ -102,7 +108,10 @@ export function rawField(json: string, key: string): string | undefined {
       expectKey = false;
       if (JSON.parse(json.slice(from, i + 1)) === key) start = json.indexOf(":", i) + 1;
     } else if (depth === 1 && (char === "," || char === "}")) {
-      if (start !== -1) return json.slice(start, i).trim();
+      if (start !== -1) {
+        const value = json.slice(start, i);
+        return { start: i - value.trimStart().length, end: start + value.trimEnd().length };
+      }
       expectKey = true;
     } else if (char === "{" || char === "[") {
       expectKey = ++depth === 1;

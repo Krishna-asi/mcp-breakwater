@@ -8,11 +8,19 @@ const isWindows = process.platform === "win32";
 
 export type ServerProcess = ChildProcess & { stdin: Writable; stdout: Readable };
 
-/** Starts the MCP server. Its stderr goes straight to ours, since it is not MCP traffic. */
-export function startServer(command: string, args: readonly string[]): ServerProcess {
+export interface StartOptions {
+  env?: NodeJS.ProcessEnv;
+  cwd?: string | undefined;
+  stderr?: "inherit" | "pipe";
+}
+
+/** Starts an MCP server. By default its stderr goes straight to ours, since it is not MCP traffic. */
+export function startServer(command: string, args: readonly string[], { env, cwd, stderr = "inherit" }: StartOptions = {}): ServerProcess {
   // cross-spawn runs Windows .cmd shims such as npx and escapes their arguments.
   return spawn(command, [...args], {
-    stdio: ["pipe", "pipe", "inherit"],
+    env,
+    cwd,
+    stdio: ["pipe", "pipe", stderr],
     windowsHide: true,
     // Own process group on POSIX, so that children of wrappers like npx can be stopped too.
     detached: !isWindows,

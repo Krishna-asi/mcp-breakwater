@@ -1,7 +1,7 @@
 // The "audit" command: prints the audit log as a table, or as JSON Lines.
 import { createReadStream } from "node:fs";
-import { createInterface } from "node:readline";
 import { printable } from "../approval/gate.js";
+import { LineFramer } from "../proxy/framer.js";
 import { ACTIONS, type AuditAction, type AuditRecord } from "./log.js";
 
 export interface ViewOptions {
@@ -13,6 +13,7 @@ export interface ViewOptions {
 }
 
 const PASSED: AuditAction[] = ["allow", "approved", "cancelled"];
+const MAX_LINE = 268_435_456;
 const HEADERS = ["TIME (UTC)", "ACTION", "TOOL", "RULE", "MASKED", "MS"];
 
 /** Returns the text to print, and the number of lines that are not audit records. Throws if the file cannot be read. */
@@ -20,7 +21,8 @@ export async function view(path: string, options: ViewOptions): Promise<{ output
   const { tail = Infinity, blocked, redacted, json } = options;
   const found: string[][] = [];
   let damaged = 0;
-  for await (const line of createInterface({ input: createReadStream(path), crlfDelay: Infinity })) {
+  // Not readline: it also splits at U+2028, which a tool name can contain, and would skip that line.
+  for await (const line of readLines(path)) {
     if (!line.trim()) continue;
     const record = parse(line);
     if (!record) {
@@ -36,6 +38,14 @@ export async function view(path: string, options: ViewOptions): Promise<{ output
   const rows = found.slice(-tail);
   if (json) return { output: rows.map(([line]) => `${line}\n`).join(""), damaged };
   return { output: rows.length > 0 ? toTable([HEADERS, ...rows]) : "", damaged };
+}
+
+async function* readLines(path: string): AsyncGenerator<string> {
+  const framer = new LineFramer(MAX_LINE);
+  for await (const chunk of createReadStream(path)) {
+    for (const line of framer.push(chunk as Buffer)) yield line.toString();
+  }
+  yield framer.end()?.toString() ?? "";
 }
 
 function parse(line: string): AuditRecord | undefined {

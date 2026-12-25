@@ -1,6 +1,6 @@
 # mcp-breakwater v0.1 specification
 
-Status: **approved 2026-12-25**, including the policy layout in section 5. M3 added detail to section 6, M4 to sections 5 and 8, M5 to section 7, and M6 to section 9.
+Status: **approved 2026-12-25**, including the policy layout in section 5. M3 added detail to section 6, M4 to sections 5 and 8, M5 to section 7, M6 to section 9, and M7 to section 11.
 
 mcp-breakwater is a local proxy that sits between an MCP client and one stdio MCP server. It checks each tool call against a policy before the server sees it, and masks PII and secrets in what the server sends back before the client sees it. Every decision comes from parsers, patterns and rules. It makes no LLM calls and no network calls of its own.
 
@@ -438,32 +438,56 @@ First run, target under 60 seconds:
 $ npx -y mcp-breakwater init
 
 Found 2 MCP servers in Claude Code (.mcp.json)
-  postgres   stdio   will wrap
-  linear     http    skipped: only stdio servers are supported in v0.1
+  postgres  npx @modelcontextprotocol/server-postgres  will wrap
+  linear    -                                          skipped: only stdio servers are supported in v0.1
 
-Will create  ./policy.yaml  (preset: dev-safe)
-Will edit    ./.mcp.json    (backup: .mcp.json.breakwater-backup)
+Will create  /home/me/app/policy.yaml  (preset: dev-safe)
+Will edit    /home/me/app/.mcp.json  (backup: .mcp.json.breakwater-backup)
+Will start   each protected server once, to list its tools
 
 Apply? [Y/n] y
-
-Wrapped 1 server. Checking...
-  postgres   ok   test secret masked, blocked call stopped
-Restart Claude Code to start using it.
+Wrapped 1 server in Claude Code (.mcp.json).
+Checking...
+  ok    policy /home/me/app/policy.yaml
+        valid, test secrets masked, blocked call stopped
+  warn  linear, Claude Code (.mcp.json)
+        not protected: only stdio servers are supported in v0.1
+  ok    postgres, Claude Code (.mcp.json)
+        protected, started, 1 tool
+Restart Claude Code to use the change.
 ```
 
 | Command | Does | Main flags |
 |---|---|---|
-| `init` | Creates `policy.yaml`, then runs `wrap` and `doctor` | `--preset`, `--yes` |
-| `wrap [server...]` | Backs up and edits client configs | `--client claude-desktop\|claude-code\|cursor`, `--config <path>`, `--dry-run`, `--undo`, `--yes` |
+| `init` | Creates `policy.yaml`, then runs `wrap` and `doctor` | `--preset`, `--client`, `--config`, `--yes` |
+| `wrap [server...]` | Backs up and edits client configs | `--client claude-desktop\|claude-code\|cursor`, `--config <path>`, `--policy` or `--preset`, `--dry-run`, `--undo`, `--yes` |
 | `audit` | Prints the audit log as a table | `--tail <n>`, `--blocked`, `--redacted`, `--json`, `--policy` |
 | `approve` | Waits for held calls and asks for a decision; needs a terminal | |
-| `doctor` | Validates the policy and configs, and tests interception | `--policy`, `--json` |
+| `doctor` | Validates the policy and configs, and tests interception | `--policy`, `--client`, `--config`, `--json`, `--yes` |
 | *(none)* `-- <cmd>` | Runs the proxy | `--policy` or `--preset` (one is required), `--mode` |
 
-- `wrap` never wraps a server twice and writes absolute policy paths, because clients start servers from varying folders.
+**Client configs.** Without `--client` or `--config`, `init`, `wrap` and `doctor` use each of these files that exists:
+
+| Client | Files |
+|---|---|
+| Claude Desktop | `claude_desktop_config.json` in `~/Library/Application Support/Claude`, `%APPDATA%\Claude` or `~/.config/Claude`. On Windows, also the private copy of an app from the Store or an MSIX installer |
+| Claude Code | `.mcp.json` in this folder |
+| Cursor | `.cursor/mcp.json` in this folder and in the home folder |
+
+`~/.claude.json` is only mentioned, because Claude Code keeps other state there and rewrites it while it runs. `--config` changes it, but only the servers for all projects.
+
+- **What `wrap` changes.** Only `command` and `args` of an entry. The rest of the file stays byte for byte. The file is replaced in one step, and only if nobody changed it while the user was asked. If any config cannot be read, none is changed.
+- `wrap` needs `./policy.yaml`, `--policy` or `--preset`. It never wraps a server twice and writes absolute policy paths, because clients start servers from varying folders.
+- **How the proxy is started.** A run through `npx` writes `npx -y mcp-breakwater@<version>`, so that an update is the user's choice. Any other run writes the paths of Node and of the CLI that is running.
+- Each `wrap` makes a new backup and never overwrites one. A backup can hold the same tokens as the config.
 - `wrap --undo` unwraps the entries in place, so later edits to the config survive.
+- **What `init` allows.** Its policy extends the preset. For the reference file server, it adds the folders in that server's arguments, because a desktop app has no project folder. It leaves out a whole drive, the home folder and folders above it, and says so. It never changes a policy that exists.
+- **Asking.** `init` and `wrap` ask before they change anything. Without a terminal they need `--yes`.
+- `doctor` tests the policy against a built-in test server, behind the real proxy: every active detector gets a value to mask, and a call that the policy denies must not arrive. These calls are not in the audit log.
+- `doctor` starts your own servers only to list their tools and never calls those tools. It asks first, because a config that came with a project can name any command. Without a terminal, or with `--json`, it needs `--yes`. Servers whose config has `${...}` variables are not started.
+- `init` and `wrap` write to stderr, and `doctor` writes its report to stdout.
+- `doctor` exits with 0 if there are only warnings, such as a server that is not protected.
 - `audit` prints every line unless filtered. `--blocked` and `--redacted` together show both kinds, and `--blocked` includes what observe mode would have stopped. `--policy` finds the log of a policy that sets `audit_log`. Damaged lines are skipped and counted on stderr.
-- `doctor` tests the policy against a built-in test server. It starts your own servers only to list their tools and never calls those tools.
 - Each error states the field, the reason and a one-line fix:
 
 ```

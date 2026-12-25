@@ -314,6 +314,12 @@ describe("mcp-breakwater audit", () => {
     ]);
   });
 
+  it("shows a call whose name has a line separator in it", () => {
+    const { stdout, stderr } = audit(...write(record("a\u2028b", "deny")));
+    expect(stdout).toContain(String.raw`a\u{2028}b`);
+    expect(stderr).toBe("");
+  });
+
   it("filters", () => {
     const actions = ["allow", "deny", "approved", "rejected", "timeout", "cancelled", "withheld", "would_deny", "would_require_approval"];
     const policy = write(...actions.map((action) => record(action, action)), record("masked", "allow", 1));

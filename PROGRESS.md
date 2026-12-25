@@ -1,6 +1,6 @@
 # Progress
 
-Current phase: **Phase 2.** M1 to M6 are done, and M7 has not started. M6 failed in CI on macOS because of two tests, and their fix has not run there yet. Updated 2026-12-25.
+Current phase: **Phase 2.** M1 to M7 are done, and M8 has not started. M7 has not run in CI yet. Updated 2026-12-25.
 
 ## Milestones
 
@@ -12,27 +12,27 @@ Current phase: **Phase 2.** M1 to M6 are done, and M7 has not started. M6 failed
 | 2 | M3: egress redaction | Done 2026-12-25 |
 | 2 | M4: rule engine, SQL check, path jail | Done 2026-12-25 |
 | 2 | M5: approval gate | Done 2026-12-25 |
-| 2 | M6: audit log | Done 2026-12-25, waiting for approval |
-| 2 | M7: setup commands | Next |
-| 2 | M8 | Not started |
+| 2 | M6: audit log | Done 2026-12-25 |
+| 2 | M7: setup commands | Done 2026-12-25, waiting for approval |
+| 2 | M8: benchmarks | Next |
 | 3 | M9 to M11 | Not started |
 | 4 | M12 to M14 | Not started, except the CI workflow, which was added early |
 | 5 | M15, M16 | Not started |
 
 ## Tests
 
-| Suite | M6 on Windows 11, Node 25.2.1 | M5 in CI, Node 20 and 22 |
+| Suite | M7 on Windows 11, Node 25.2.1 | M6 in CI, Node 20 and 22 |
 |---|---|---|
-| Unit | 759 passed | Ubuntu and macOS: 728 passed, 25 skipped. Windows: 753 passed |
-| Integration (real child processes) | 196 passed, 6 skipped | Ubuntu and macOS: 180 passed, 1 skipped. Windows: 176 passed, 5 skipped |
+| Unit | 803 passed | Ubuntu and macOS: 734 passed, 25 skipped. Windows: 759 passed |
+| Integration (real child processes) | 229 passed, 9 skipped | Ubuntu and macOS: 201 passed, 1 skipped. Windows: 196 passed, 6 skipped |
 
-[Last CI run](https://github.com/Krishna-asi/mcp-breakwater/actions/runs/51851662772), on `3a54edc` (M5): all six jobs passed.
+[Last CI run](https://github.com/Krishna-asi/mcp-breakwater/actions/runs/51856013942), on `93471b9` (M6): all six jobs passed.
 
 [The first CI run of M5](https://github.com/Krishna-asi/mcp-breakwater/actions/runs/51850821858), on `e1f3fc8`, passed on Ubuntu and macOS and failed on Windows. It found a real bug: the proxy crashed if `approve` asked about a call at the moment it was decided. This is fixed and has its own test.
 
-The 6 tests skipped on Windows cover SIGTERM, SIGINT and SIGHUP, which it does not have, file permissions, and `approve` in a real terminal. The last was tried by hand on Windows, in a pseudo-terminal. Ubuntu and macOS skip 25 unit tests about Windows drives and file names, and one integration test about Windows short names.
+The 9 tests skipped on Windows cover SIGTERM, SIGINT and SIGHUP, which it does not have, file permissions and links, and the questions of `approve` and `wrap` in a real terminal. `approve` and `init` were tried by hand on Windows, in a pseudo-terminal. Ubuntu and macOS skip 25 unit tests about Windows drives and file names, and one integration test about Windows short names.
 
-To test the tests, the code was changed in one place at a time, for example by removing a check. In M2, the tests noticed 63 of 64 changes, and the last one now has its own tests. In M3, they noticed 211 of 213, and the others make no difference for realistic input. In M4, the unit tests noticed 57 of 61. One of the others has its own test since. The rest are second checks of something that is denied anyway, at least on Windows. In M5, they noticed 13 of 14. With the last one, held calls are still denied when the client leaves, only a little later. In M6, they noticed 16 of 17. The last one only saves memory.
+To test the tests, the code was changed in one place at a time, for example by removing a check. In M2, the tests noticed 63 of 64 changes, and the last one now has its own tests. In M3, they noticed 211 of 213, and the others make no difference for realistic input. In M4, the unit tests noticed 57 of 61. One of the others has its own test since. The rest are second checks of something that is denied anyway, at least on Windows. In M5, they noticed 13 of 14. With the last one, held calls are still denied when the client leaves, only a little later. In M6, they noticed 16 of 17. The last one only saves memory. In M7, they noticed 17 of 19, and the other two now have tests. An intermittent failure also showed that `doctor` could call a good setup broken, in 3 of 190 runs. Its test secrets are now the same every time.
 
 The M4 SQL check was also tried on 930,479 random hostile statements. It allowed 39,789 of them, which were then sent to a real SQLite or a real PostgreSQL (PGlite). 5,078 were valid SQL there, and none changed anything. MySQL was not tried this way.
 
@@ -68,12 +68,17 @@ Writing a line to the audit log takes 0.27 ms, or 0.53 ms at p99. It is not part
 
 Loading the SQL parsers adds about 40 ms at startup, and the first SQL call takes about 45 ms. The published file grew from 0.5 to 1.9 MB.
 
+`init` took 4.3 s on Windows with one server that `npx` had in its cache.
+
 Startup, measured once: the config in SPEC.md section 3 took 4.7 s to the first reply through the real `npx` on Windows, with an empty npm cache and both packages served by a registry on the same computer.
 
 ## Open issues
 
 - **A call that is still running when the proxy is killed is missing from the audit log.** Its line is written at the answer, because it counts the masked values. Writing a line before the call as well would close this gap, at the price of two lines per call.
 - **Some file paths are masked by `high_entropy`.** A file directly in a macOS temp folder can come back as `/var/folders/td/[REDACTED:HIGH_ENTROPY]/received`, so the model cannot open it. Found in CI. Proposal: check each part of a path on its own.
+- **`init` and `wrap` were not tried with a real client.** The tests use real config files and servers, but Claude Desktop, Claude Code and Cursor were not started with them.
+- Servers in `~/.claude.json` are not wrapped by `init`. Many Claude Code users have theirs there, since `claude mcp add --scope user` and the default local scope use that file. `init` stops with a hint if it finds no others.
+- Until the package is on npm, configs point to the folder of the local build and to the version of Node that ran `init`. Moving or updating either breaks them, until `wrap --undo` and `wrap` are run again.
 - The audit log grows without limit. It can be moved or deleted at any time.
 - **Few clients show the hint to run `approve`.** The proxy can only write it to stderr. The model does get it, in the error after a timeout.
 - **Neon's `run_sql` is always denied by the presets,** because its SQL is inside a `params` object, which `arg_field` cannot name yet. Proposal: allow `arg_field: params.sql`.
@@ -87,10 +92,6 @@ Startup, measured once: the config in SPEC.md section 3 took 4.7 s to the first 
 - `package.json` is marked `private` to prevent an accidental publish. Remove at release.
 
 ## For later milestones
-
-**M7**
-
-- Claude Desktop has no project folder, so `init` should take the folders from the file server's own arguments.
 
 **M11**
 
