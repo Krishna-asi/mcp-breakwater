@@ -78,7 +78,8 @@ describe("the log", () => {
     proxy.write("{broken\n");
     proxy.write(call(3, "keyless").replace('"id":3,', ""));
     proxy.write(call(4, "twice").replace('"method"', '"method":"x","method"'));
-    proxy.write('{"jsonrpc":"2.0","id":5,"method":"argv"}\n');
+    // Not argv: its answer has the path of a temp folder, which is masked on macOS.
+    proxy.write('{"jsonrpc":"2.0","id":5,"method":"stderr","params":{"text":"end"}}\n');
     await proxy.reply(5);
     await proxy.close();
     expect(brief(records()).sort()).toEqual([

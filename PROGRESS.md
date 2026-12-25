@@ -1,6 +1,6 @@
 # Progress
 
-Current phase: **Phase 2.** M1 to M6 are done, and M7 has not started. M6 has not run in CI yet. Updated 2026-12-25.
+Current phase: **Phase 2.** M1 to M6 are done, and M7 has not started. M6 failed in CI on macOS because of two tests, and their fix has not run there yet. Updated 2026-12-25.
 
 ## Milestones
 
@@ -73,6 +73,7 @@ Startup, measured once: the config in SPEC.md section 3 took 4.7 s to the first 
 ## Open issues
 
 - **A call that is still running when the proxy is killed is missing from the audit log.** Its line is written at the answer, because it counts the masked values. Writing a line before the call as well would close this gap, at the price of two lines per call.
+- **Some file paths are masked by `high_entropy`.** A file directly in a macOS temp folder can come back as `/var/folders/td/[REDACTED:HIGH_ENTROPY]/received`, so the model cannot open it. Found in CI. Proposal: check each part of a path on its own.
 - The audit log grows without limit. It can be moved or deleted at any time.
 - **Few clients show the hint to run `approve`.** The proxy can only write it to stderr. The model does get it, in the error after a timeout.
 - **Neon's `run_sql` is always denied by the presets,** because its SQL is inside a `params` object, which `arg_field` cannot name yet. Proposal: allow `arg_field: params.sql`.
