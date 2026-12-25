@@ -19,6 +19,8 @@ const methods = {
     void process.stdout.write(reply(id, { params, sha256: createHash("sha256").update(line).digest("hex") })),
   argv: (id) => void process.stdout.write(reply(id, args)),
   raw: (_id, { base64 }) => void process.stdout.write(Buffer.from(base64, "base64")),
+  // Each <big> stands for nine million characters.
+  big: (_id, { text }) => void process.stdout.write(text.replaceAll("<big>", "x".repeat(9_000_000))),
   async fragmented(id, { text }) {
     for (const byte of Buffer.from(reply(id, { text }))) {
       process.stdout.write(Buffer.from([byte]));

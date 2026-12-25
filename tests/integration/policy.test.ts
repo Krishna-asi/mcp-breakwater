@@ -375,15 +375,14 @@ describe("a policy that is refused as a whole", () => {
     // Enforce mode must not start while it cannot do what the policy asks.
     "enforcing the example": [() => ["--policy", policy(EXAMPLE)], "cannot enforce this policy"],
     "enforcing strict-readonly": [() => ["--preset", "strict-readonly"], "cannot enforce this policy"],
-    "enforcing dev-safe": [() => ["--preset", "dev-safe", "--mode", "enforce"], "does not mask responses or apply rules yet"],
-    "enforcing pii-only": [() => ["--preset", "pii-only"], "does not mask responses yet"],
+    "enforcing dev-safe": [() => ["--preset", "dev-safe", "--mode", "enforce"], "does not apply rules yet"],
     "enforcing an approval by default": [
       () => ["--policy", policy(unmasked("require_approval"))],
       "does not ask for approval yet",
     ],
     "enforcing a file set to observe": [
-      () => ["--policy", policy('version: "1"\nmode: observe'), "--mode", "enforce"],
-      "does not mask responses yet",
+      () => ["--policy", policy(`mode: observe\n${unmasked("require_approval")}`), "--mode", "enforce"],
+      "does not ask for approval yet",
     ],
   };
   const results = launchAll(Object.fromEntries(Object.entries(cases).map(([name, [options]]) => [name, options])));
@@ -396,7 +395,7 @@ describe("a policy that is refused as a whole", () => {
   });
 });
 
-/** The only kind of policy that this version can enforce: no masking and no rules. */
+/** A policy without masking or rules. */
 function unmasked(action: string, extra = ""): string {
   return `version: "1"\ndefaults:\n  action: ${action}\n${extra}egress_redaction:\n  enabled: false\n`;
 }
@@ -412,6 +411,12 @@ const call = (id: number | string, name = "read") =>
   `{"jsonrpc":"2.0","id":${JSON.stringify(id)},"method":"tools/call","params":{"name":"${name}","arguments":{"key":"secret-value"}}}`;
 const read = (id: number) => `{"jsonrpc":"2.0","id":${id},"method":"resources/read","params":{"uri":"file:///secret-value"}}`;
 const echo = (id: number) => `{"jsonrpc":"2.0","id":${id},"method":"echo"}`;
+
+it("enforces pii-only, which masks and has no rules", async () => {
+  const { code, stderr, started } = await launch(["--preset", "pii-only"]);
+  expect({ code, started }).toEqual({ code: 0, started: true });
+  expect(stderr).toBe("[mcp-breakwater] Warning: this version does not write the audit log yet.\n");
+});
 
 describe("defaults.action", () => {
   it("denies tool calls and resource reads, and forwards the rest", async () => {

@@ -3,13 +3,14 @@ export type RequestId = string | number;
 
 export const PARSE_ERROR = -32700;
 export const INVALID_REQUEST = -32600;
+export const INTERNAL_ERROR = -32603;
 export const POLICY_DENIED = -31001;
 
 export type ClientCheck =
   | { ok: true; message: JsonObject }
   | { ok: false; code: number; reason: string; id: RequestId | null; reply: boolean };
 
-export type ServerCheck = { ok: true; message: JsonObject } | { ok: false; reason: string };
+export type ServerCheck = { ok: true; message: JsonObject; text: string } | { ok: false; reason: string };
 
 // ignoreBOM keeps a leading BOM in the text, so JSON.parse rejects it.
 const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
@@ -71,7 +72,7 @@ export function checkServerLine(line: Buffer): ServerCheck {
   if (!isObject(value) || value["jsonrpc"] !== "2.0") {
     return { ok: false, reason: "not a JSON-RPC 2.0 message" };
   }
-  return { ok: true, message: value };
+  return { ok: true, message: value, text };
 }
 
 export function errorReply(id: RequestId | null, code: number, message: string, data?: JsonObject): Buffer {

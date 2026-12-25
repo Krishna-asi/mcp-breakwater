@@ -1,6 +1,6 @@
 # mcp-breakwater v0.1 specification
 
-Status: **approved 2026-12-25**, including the policy layout in section 5.
+Status: **approved 2026-12-25**, including the policy layout in section 5. M3 added detail to section 6.
 
 mcp-breakwater is a local proxy that sits between an MCP client and one stdio MCP server. It checks each tool call against a policy before the server sees it, and masks PII and secrets in what the server sends back before the client sees it. Every decision comes from parsers, patterns and rules. It makes no LLM calls and no network calls of its own.
 
@@ -85,7 +85,7 @@ In a client config, the proxy goes in front of the server's own command, which d
 | Client message is malformed, a batch array, or has duplicate or ambiguous keys | Not forwarded; `-32600` or `-32700` |
 | `tools/call` sent without an `id` | Dropped and audited |
 | Error inside a policy check | Call denied |
-| Error inside redaction | Response replaced with an error |
+| A server message cannot be checked for PII and secrets | Never forwarded. Whichever side waits for an answer gets error `-32603`. A notification is dropped |
 | Server prints a non-JSON line on stdout | Line dropped; its length is noted on stderr |
 | Message exceeds `max_message_bytes` | Server terminated, proxy exits 1 |
 
@@ -260,16 +260,58 @@ rules:
 
 ## 6. Egress redaction
 
-Applies to **every** server-to-client message: tool results, `structuredContent`, resources, prompts, errors and notifications.
+Applies to **every** server-to-client message: tool results, `structuredContent`, resources, prompts, errors, notifications and the server's own requests. Each match is replaced with a fixed tag:
 
-- Matches become `[REDACTED:TYPE]`, for example `[REDACTED:EMAIL]`.
-- String values and object keys are scanned. Strings that contain JSON are parsed and scanned inside, so the inner JSON stays valid.
-- `high_entropy` catches long random-looking tokens that no specific detector names. It skips UUIDs and common hex hash lengths such as Git commit IDs. It is the detector most likely to mask something harmless, and can be left out of `detectors`.
-- Card numbers must pass the Luhn check. A card number stored as a JSON number is replaced with a string.
-- Overlapping matches are merged, and the earliest, longest match names the tag.
-- Not scanned: `jsonrpc`, `id`, `method`, and the top-level `requestState` and `nextCursor` of a result. The client must return those last two unchanged.
+| Detector | Tag | Finds |
+|---|---|---|
+| `email` | `[REDACTED:EMAIL]` | Addresses with a domain name. Not the user in a URL without a password, such as `postgres://readonly@staging.internal` |
+| `phone` | `[REDACTED:PHONE]` | US numbers written like `415-555-0123` or `(415) 555-0123`, numbers that start with `+`, and other numbers under a label such as `phone`, `mobile` or `fax` |
+| `ssn` | `[REDACTED:SSN]` | `123-45-6789`, and nine digits written in other ways under a label such as `ssn` |
+| `credit_card_luhn` | `[REDACTED:CREDIT_CARD]` | 14 to 19 digits that start like a known card brand and pass the Luhn check |
+| `aws_access_key` | `[REDACTED:AWS_KEY]` | Access key IDs, Bedrock API keys, and secret keys and session tokens under their usual names |
+| `github_token` | `[REDACTED:GITHUB_TOKEN]` | `ghp_`, `gho_`, `ghu_`, `ghs_`, `ghr_` and `github_pat_` tokens |
+| `stripe_key` | `[REDACTED:STRIPE_KEY]` | Secret keys, restricted keys and webhook secrets |
+| `anthropic_key` | `[REDACTED:ANTHROPIC_KEY]` | `sk-ant-` keys |
+| `openai_key` | `[REDACTED:OPENAI_KEY]` | Other `sk-` keys, including those of OpenRouter |
+| `private_key_pem` | `[REDACTED:PRIVATE_KEY]` | PEM and PGP private key blocks, also with one end cut off |
+| `jwt` | `[REDACTED:JWT]` | Signed, unsigned and encrypted tokens |
+| `high_entropy` | `[REDACTED:HIGH_ENTROPY]` | Random-looking tokens of 32 characters or more, with letters and digits |
 
-Masking can make a value stop matching a tool's `outputSchema`, for example a field declared as an email. A strict client may then reject the result.
+**What is scanned.** All string values, numbers and object keys. Strings that contain JSON or JSON Lines are parsed and scanned inside, so the inner JSON stays valid.
+
+**What changes.** Only the matches, and `outputSchema` as described below. A message without either is forwarded byte for byte. A masked number becomes a string. If masking makes two keys of an object equal, the later one is numbered, as in `[REDACTED:EMAIL] (2)`, because clients keep only one of two equal keys.
+
+**Labels.** An object key counts as the label of its value, so `{"ssn": 123456789}` is masked and `{"order": 123456789}` is not.
+
+**Disguises.** Before the search, JSON, URL and HTML codes are decoded, full-width characters, long dashes and the digits of other scripts become ASCII, and invisible characters and terminal colors are ignored. So `jane%40example.com` is masked too.
+
+**Overlaps.** Overlapping matches are merged, and the earliest, longest match names the tag. Secrets with a known format are searched for first, so the token in `https://<token>@github.com` is not taken for an email.
+
+**Custom patterns** replace the whole match. They search the text as it is, without undoing disguises.
+
+**Not scanned.** The client has to return, compare or open these unchanged. Each is skipped only in the place where the protocol defines it:
+
+- `jsonrpc`, `id` and `method`, and the `requestState` and `nextCursor` of a result.
+- Names of tools and prompts, progress tokens, the keys of `inputRequests`, and the IDs of requests, tasks, subscriptions, elicitations and sampling tool calls.
+- The `url` that an elicitation asks the user to open.
+- Images, audio and binary resources in base64. Any other text in their place is scanned, without `high_entropy`.
+
+**`outputSchema` is hidden.** The official SDK client checks results against it, and would reject one in which an email or a number was masked. While masking is on, `tools/list` therefore names it `x-outputSchema`. Clients lose the type information.
+
+**What `high_entropy` skips.** It is the detector most likely to mask something harmless, and can be left out of `detectors`. It skips:
+
+- UUIDs, and hex as long as a common hash (32, 40, 56, 64, 96 or 128 digits), such as Git commit IDs.
+- Fingerprints such as `sha512-...`, `data:` URIs, certificates, public keys and Stripe's publishable keys.
+- Google Docs and Drive links, and values named as an ID, URI, parent, cursor or page token. Without these, a model could not open the files it found. Session IDs are masked.
+- Tokens longer than 4,096 characters, which are files.
+
+**What is missed:**
+
+- Passwords, and other secrets without a known format. In `postgres://admin:hunter2@db.example.com` the password is masked, because it looks like an email address. With an IP address or `localhost` it is not.
+- Phone numbers and SSNs written as bare digits or with spaces, if no label names them.
+- Secrets that look like a hash, and random tokens without a digit.
+
+**What is masked but should not be:** the login in `scp file jane@host.example.com:/tmp`, which looks like an email address. A resource whose URI holds an email address cannot be opened, because the client only gets the masked URI.
 
 ## 7. Approval gate
 
@@ -287,6 +329,7 @@ Each approval covers one call. Under MCP 2026-07-28, a tool that asks for more i
 |---|---|
 | `-31001` | Denied by policy |
 | `-31002` | Approval rejected or timed out |
+| `-32603` | A response could not be checked for PII and secrets, so it was withheld |
 
 ```json
 {"jsonrpc":"2.0","id":7,"error":{"code":-31001,"message":"Blocked by mcp-breakwater rule 'db-readonly-ast': DELETE is not allowed, only SELECT.","data":{"rule_id":"db-readonly-ast","reason":"sql_not_read_only"}}}
@@ -315,7 +358,7 @@ Raw arguments, response content and matched values are never written.
 
 | Threat | v0.1 | Boundary |
 |---|---|---|
-| Model sees PII or secrets in a tool response | **Enforced** for listed detectors | Misses other formats, encoded or encrypted values, images, binary blobs, and secrets split across values |
+| Model sees PII or secrets in a tool response | **Enforced** for listed detectors | Misses the formats listed at the end of section 6, encoded or encrypted values, images, binary blobs, and secrets split across values |
 | SQL writes through a query tool | **Enforced** when the SQL argument is configured | User-defined functions with side effects; use a read-only role too |
 | Reading files outside the workspace | **Enforced** for configured path arguments | A symlink swapped between check and use; paths hidden inside other arguments, such as shell commands |
 | Reading files through `resources/read` | **Enforced** by URI rules and the path jail | Custom URI schemes that map to files can only be allowed or denied by pattern |

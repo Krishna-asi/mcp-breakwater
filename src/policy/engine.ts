@@ -12,9 +12,8 @@ export interface Denial {
  * What the policy asks for that this version cannot do yet. Enforce mode refuses to start with any
  * of it, because forwarding unchecked traffic would only look like protection.
  */
-export function notBuiltYet({ defaults, egress_redaction, rules }: Policy): string[] {
+export function notBuiltYet({ defaults, rules }: Policy): string[] {
   return [
-    ...(egress_redaction.enabled ? ["mask responses"] : []), // M3
     ...(rules.length > 0 ? ["apply rules"] : []), // M4
     ...(defaults.action === "require_approval" ? ["ask for approval"] : []), // M5
   ];

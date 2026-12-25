@@ -2,9 +2,18 @@ import { once } from "node:events";
 import type { Readable, Writable } from "node:stream";
 import { findDenial } from "../policy/engine.js";
 import type { Policy } from "../policy/load.js";
+import { createMasker } from "../redact/masker.js";
 import { killTree, startServer, toExitCode } from "./child.js";
 import { LineFramer, MessageTooLargeError } from "./framer.js";
-import { checkClientLine, checkServerLine, errorReply, isRequestId, POLICY_DENIED } from "./message.js";
+import {
+  checkClientLine,
+  checkServerLine,
+  errorReply,
+  INTERNAL_ERROR,
+  isRequestId,
+  type JsonObject,
+  POLICY_DENIED,
+} from "./message.js";
 import { readChunks } from "./pipes.js";
 
 export interface ProxyOptions {
@@ -29,6 +38,8 @@ const NEWLINE = Buffer.from("\n");
 /** Proxies one MCP server over stdio and resolves with the exit code to use. */
 export async function runProxy(options: ProxyOptions): Promise<number> {
   const { policy, stdin, stdout, log } = options;
+  const { egress_redaction: redaction } = policy;
+  const mask = policy.mode === "enforce" && redaction.enabled ? createMasker(redaction) : undefined;
   const child = startServer(options.command, options.args);
   const timers: NodeJS.Timeout[] = [];
   let failed = false;
@@ -77,8 +88,24 @@ export async function runProxy(options: ProxyOptions): Promise<number> {
   };
   const fromServer = async (line: Buffer) => {
     const check = checkServerLine(line);
-    if (check.ok) return writeLine(stdout, line);
-    log(`Dropped ${line.length} bytes from the server's stdout: ${check.reason}.`);
+    if (!check.ok) return log(`Dropped ${line.length} bytes from the server's stdout: ${check.reason}.`);
+    let masked: string;
+    try {
+      masked = mask ? mask(check.text) : check.text;
+    } catch {
+      return withhold(check.message);
+    }
+    await writeLine(stdout, masked === check.text ? line : Buffer.from(masked));
+  };
+  /** Sends an error in place of a server message that could not be masked, to the side that waits for an answer. */
+  const withhold = async ({ id, ...message }: JsonObject) => {
+    log("Withheld a server message: it could not be checked for sensitive data.");
+    if (!isRequestId(id)) return;
+    const reason = "a message from the server could not be checked for sensitive data, so it was withheld";
+    const error = errorReply(id, INTERNAL_ERROR, `mcp-breakwater: ${reason}`);
+    if ("result" in message || "error" in message) return writeLine(stdout, error);
+    // The server's own request. Waiting here could block both sides: it may read this only after we read its output.
+    void writeLine(child.stdin, error);
   };
 
   const pump = async (name: string, source: Readable, handle: (line: Buffer) => Promise<void>) => {
