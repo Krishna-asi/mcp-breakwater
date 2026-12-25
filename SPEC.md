@@ -1,6 +1,6 @@
 # mcp-breakwater v0.1 specification
 
-Status: **approved 2026-12-25**, including the policy layout in section 5. M3 added detail to section 6, and M4 to sections 5 and 8.
+Status: **approved 2026-12-25**, including the policy layout in section 5. M3 added detail to section 6, M4 to sections 5 and 8, and M5 to section 7.
 
 mcp-breakwater is a local proxy that sits between an MCP client and one stdio MCP server. It checks each tool call against a policy before the server sees it, and masks PII and secrets in what the server sends back before the client sees it. Every decision comes from parsers, patterns and rules. It makes no LLM calls and no network calls of its own.
 
@@ -85,7 +85,6 @@ In a client config, the proxy goes in front of the server's own command, which d
 | Client message is malformed, a batch array, or has duplicate or ambiguous keys | Not forwarded; `-32600` or `-32700` |
 | `tools/call` sent without an `id` | Dropped and audited |
 | Error inside a policy check, or a check that takes over 2 seconds | Call denied |
-| The policy has a rule with `require_approval`, or that is its `defaults.action` | Exit 2 until M5 builds the approval gate |
 | A server message cannot be checked for PII and secrets | Never forwarded. Whichever side waits for an answer gets error `-32603`. A notification is dropped |
 | Server prints a non-JSON line on stdout | Line dropped; its length is noted on stderr |
 | Message exceeds `max_message_bytes` | Server terminated, proxy exits 1 |
@@ -215,17 +214,6 @@ rules:
 
 `enabled: false` forwards responses unmasked and prints a warning at startup.
 
-**Until M5,** a policy that needs approval runs only in observe mode. This includes `dev-safe`, because of its rule for destructive tools. To enforce it now, extend it in a file and replace that rule with a deny:
-
-```
-version: "1"
-extends: dev-safe
-rules:
-  - id: dev-safe/destructive
-    match: { tools: ["*delete*", "*remove*", "*destroy*", "*purge*", "*truncate*", "drop_*", "drop-*", "*_drop_*"] }
-    action: deny
-```
-
 **Presets** (`--preset <name>`, or `extends: <name>` in the file):
 
 | Preset | Unmatched tools | Purpose |
@@ -346,11 +334,26 @@ Applies to **every** server-to-client message: tool results, `structuredContent`
 
 stdin carries JSON-RPC, so the proxy never prompts there.
 
-1. A held call opens an HTTP listener on `127.0.0.1` with a random port. The port and a random 256-bit token go in a user-only file under `~/.mcp-breakwater/run/`.
-2. `mcp-breakwater approve`, in another terminal, shows the tool, rule and redacted arguments, then asks for a decision.
+1. A held call opens an HTTP listener on `127.0.0.1` with a random port. The port and a random 256-bit token go in a user-only file under `~/.mcp-breakwater/run/`. Each held call has its own port, token and file, and all three end with the decision.
+2. `mcp-breakwater approve`, in another terminal, shows the tool, rule, folder and masked arguments, then asks for a decision. It shows waiting calls one at a time, oldest first. Only `y` or `yes` approves.
 3. Rejection, timeout, a lost channel or a cancelled request all deny the call. The default timeout is 30 seconds.
 
 Each approval covers one call. Under MCP 2026-07-28, a tool that asks for more input is called again, and that second call needs its own approval.
+
+**While a call is held**
+
+- Other messages pass, so a later call can reach the server first.
+- A cancelled call is dropped without a reply, as MCP asks, and the server hears of neither the call nor the cancellation.
+- Another message with the ID of a held call is refused with `-32600`.
+- At most 20 calls are held. Further ones are denied, and so is a `resources/read` without an ID, because nobody would hear of its result.
+- If the client closes stdin, all held calls are denied.
+- An approved call is checked against the policy again before it is forwarded, because a folder may have become a link in the meantime. It is then forwarded byte for byte.
+
+**The channel** answers only requests with the right token and `Host`, and none with an `Origin`, so web pages cannot use it.
+
+**What the user sees** is masked with every detector and the policy's custom patterns. Invisible characters are written out, such as `\u{202e}`, so that a call cannot rearrange the terminal. Arguments over 4,000 characters are cut, and whole numbers above 2^53 are rounded. Both are marked.
+
+**Stray keys** cannot approve a call. `approve` drops what was typed before the question, pauses for two seconds after a call has expired, and takes answers only from a terminal, not from a pipe.
 
 ## 8. Errors returned to the client
 
@@ -373,6 +376,8 @@ Each approval covers one call. Under MCP 2026-07-28, a tool that asks for more i
 | `missing_argument`, `invalid_argument` | A rule has to check an argument that is not there, or is not text |
 | `invalid_request` | No proper tool name, URI or `arguments`. `rule_id` is `default` |
 | `check_failed` | A check had an error or took too long |
+| `approval_rejected`, `approval_timeout` | With `-31002`: the user said no, or nobody answered in time |
+| `approval_unavailable` | With `-31002`: the call could not be held |
 
 Messages name the rule and reason and never repeat argument values. MCP clients may, but do not have to, show protocol errors to the model.
 

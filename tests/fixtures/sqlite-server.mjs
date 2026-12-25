@@ -43,6 +43,7 @@ process.stdin.on("data", (chunk) => {
     } catch (error) {
       reply = { error: { code: -32000, message: String(error) } };
     }
+    if (message.id === undefined) continue;
     process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", id: message.id, ...reply })}\n`);
   }
 });

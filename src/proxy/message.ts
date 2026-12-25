@@ -5,6 +5,7 @@ export const PARSE_ERROR = -32700;
 export const INVALID_REQUEST = -32600;
 export const INTERNAL_ERROR = -32603;
 export const POLICY_DENIED = -31001;
+export const NOT_APPROVED = -31002;
 
 export type ClientCheck =
   | { ok: true; message: JsonObject }

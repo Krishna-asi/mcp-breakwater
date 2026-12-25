@@ -376,21 +376,6 @@ describe("a policy that is refused as a whole", () => {
     "an option without a value": [() => ["--policy"], "argument missing"],
     "an unknown option": [() => ["--preset", "pii-only", "--polcy", "x"], "Unknown option '--polcy'"],
     "an argument without --": [() => ["--preset", "pii-only", "node"], "Unexpected argument 'node'"],
-
-    // Enforce mode must not start while it cannot do what the policy asks.
-    "enforcing the example": [() => ["--policy", policy(EXAMPLE)], "cannot ask for approval yet, as in saas-write-approval."],
-    "enforcing dev-safe": [
-      () => ["--preset", "dev-safe", "--mode", "enforce"],
-      "cannot ask for approval yet, as in dev-safe/destructive.",
-    ],
-    "enforcing an approval by default": [
-      () => ["--policy", policy(unmasked("require_approval"))],
-      "cannot ask for approval yet, as in defaults.action.",
-    ],
-    "enforcing a file set to observe": [
-      () => ["--policy", policy(`mode: observe\n${unmasked("require_approval")}`), "--mode", "enforce"],
-      "cannot ask for approval yet, as in defaults.action.",
-    ],
   };
   const results = launchAll(Object.fromEntries(Object.entries(cases).map(([name, [options]]) => [name, options])));
 
@@ -418,6 +403,16 @@ const call = (id: number | string, name = "read") =>
   `{"jsonrpc":"2.0","id":${JSON.stringify(id)},"method":"tools/call","params":{"name":"${name}","arguments":{"key":"secret-value"}}}`;
 const read = (id: number) => `{"jsonrpc":"2.0","id":${id},"method":"resources/read","params":{"uri":"file:///secret-value"}}`;
 const echo = (id: number) => `{"jsonrpc":"2.0","id":${id},"method":"echo"}`;
+
+it.each([
+  ["dev-safe", () => ["--preset", "dev-safe"]],
+  ["the example in SPEC.md", () => ["--policy", policy(EXAMPLE)]],
+  ["approval by default", () => ["--policy", policy(unmasked("require_approval"))]],
+])("enforces %s, which needs approvals", async (_, options) => {
+  const { code, started, stderr } = await launch(options());
+  expect({ code, started }).toEqual({ code: 0, started: true });
+  expect(stderr).not.toContain("observe");
+});
 
 it("enforces pii-only, which masks and has no rules", async () => {
   const { code, stderr, started } = await launch(["--preset", "pii-only"]);

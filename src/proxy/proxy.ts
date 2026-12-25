@@ -1,6 +1,7 @@
 import { once } from "node:events";
 import type { Readable, Writable } from "node:stream";
-import { decide } from "../policy/engine.js";
+import { ApprovalGate, type Outcome } from "../approval/gate.js";
+import { decide, explainBlock } from "../policy/engine.js";
 import type { Policy } from "../policy/load.js";
 import { createMasker } from "../redact/masker.js";
 import { killTree, startServer, toExitCode } from "./child.js";
@@ -10,8 +11,11 @@ import {
   checkServerLine,
   errorReply,
   INTERNAL_ERROR,
+  INVALID_REQUEST,
+  isObject,
   isRequestId,
   type JsonObject,
+  NOT_APPROVED,
   POLICY_DENIED,
 } from "./message.js";
 import { readChunks } from "./pipes.js";
@@ -33,6 +37,18 @@ const KILL_GRACE_MS = 500;
 /** How long to wait for remaining output once the server process has exited. */
 const DRAIN_MS = 1_000;
 
+const NOT_APPROVED_BECAUSE: Record<Exclude<Outcome, "approved" | "cancelled">, string> = {
+  rejected: "the user rejected this call.",
+  timeout: 'nobody approved this call in time. The user can run "mcp-breakwater approve" in a terminal before the next try.',
+  unavailable: "this call needs approval, and it could not be asked for.",
+};
+
+const notApproved = (rule_id: string, outcome: keyof typeof NOT_APPROVED_BECAUSE) => ({
+  rule_id,
+  reason: `approval_${outcome}`,
+  message: explainBlock(rule_id, NOT_APPROVED_BECAUSE[outcome]),
+});
+
 const NEWLINE = Buffer.from("\n");
 
 /** Proxies one MCP server over stdio and resolves with the exit code to use. */
@@ -41,6 +57,7 @@ export async function runProxy(options: ProxyOptions): Promise<number> {
   const { egress_redaction: redaction } = policy;
   const mask = policy.mode === "enforce" && redaction.enabled ? createMasker(redaction) : undefined;
   const child = startServer(options.command, options.args);
+  const gate = new ApprovalGate(policy);
   const timers: NodeJS.Timeout[] = [];
   let failed = false;
   let stopping = false;
@@ -55,6 +72,7 @@ export async function runProxy(options: ProxyOptions): Promise<number> {
   const stop = () => {
     if (stopping) return;
     stopping = true;
+    gate.close();
     child.stdin.end();
     timers.push(setTimeout(kill, EXIT_GRACE_MS));
   };
@@ -79,12 +97,42 @@ export async function runProxy(options: ProxyOptions): Promise<number> {
       }
       return;
     }
+    const { id, method, params } = check.message;
+    // The server never saw a held call, so it has nothing to cancel.
+    if (method === "notifications/cancelled" && isObject(params) && gate.has(toKey(params["requestId"]))) {
+      return gate.cancel(toKey(params["requestId"]));
+    }
+    if (isRequestId(id) && gate.has(toKey(id))) {
+      log("Rejected a client message: its id belongs to a call that waits for approval.");
+      return writeLine(stdout, errorReply(id, INVALID_REQUEST, "mcp-breakwater: this id is already in use"));
+    }
     const decision = policy.mode === "enforce" ? decide(policy, check.message) : undefined;
     if (!decision || decision.action === "allow") return writeLine(child.stdin, line);
-    const { message, rule_id, reason } = decision;
+    if (decision.action === "deny") return refuse(id, POLICY_DENIED, decision);
+    const rule = decision.rule_id;
+    // Not awaited, so that other messages, and the one that cancels this call, still get through.
+    void hold(line, check.message, rule).catch(() => refuse(id, NOT_APPROVED, notApproved(rule, "unavailable")));
+  };
+  const refuse = async (id: unknown, code: number, denial: { rule_id: string; reason: string; message: string }) => {
+    const { message, rule_id, reason } = denial;
     log(message);
-    const { id } = check.message;
-    if (isRequestId(id)) await writeLine(stdout, errorReply(id, POLICY_DENIED, message, { rule_id, reason }));
+    if (isRequestId(id)) await writeLine(stdout, errorReply(id, code, message, { rule_id, reason }));
+  };
+  /** Forwards a call once it is approved. */
+  const hold = async (line: Buffer, message: JsonObject, rule: string) => {
+    const { id, method, params } = message;
+    const { name, uri, arguments: args } = isObject(params) ? params : {};
+    const call = method === "tools/call" ? { name: String(name), rule, args } : { name: method as string, rule, args: { uri } };
+    log(`A call waits for approval, as rule '${rule}' asks. Run "mcp-breakwater approve" in a terminal.`);
+    // Nobody waits for the answer to a message without an id, so nobody could cancel it either.
+    const outcome = isRequestId(id) ? await gate.hold(toKey(id), call) : "unavailable";
+    if (outcome === "cancelled") return log("A call was cancelled while it waited for approval.");
+    if (outcome !== "approved") return refuse(id, NOT_APPROVED, notApproved(rule, outcome));
+    // While the call waited, a folder in it may have become a link to somewhere else.
+    const now = decide(policy, message);
+    if (now?.action === "deny") return refuse(id, POLICY_DENIED, now);
+    log(`A call was approved, as rule '${rule}' asks.`);
+    await writeLine(child.stdin, line);
   };
   const fromServer = async (line: Buffer) => {
     const check = checkServerLine(line);
@@ -136,10 +184,14 @@ export async function runProxy(options: ProxyOptions): Promise<number> {
     if (killing) killTree(child, "SIGKILL");
     return failed ? 1 : exitCode;
   } finally {
+    gate.close();
     for (const timer of timers) clearTimeout(timer);
     for (const signal of signals) process.off(signal, onSignal);
   }
 }
+
+/** Tells 1 from "1", which are different request IDs. */
+const toKey = (id: unknown) => JSON.stringify(id) ?? "";
 
 function waitForExit(child: ReturnType<typeof startServer>): Promise<number> {
   return new Promise((resolve, reject) => {

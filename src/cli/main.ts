@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { parseArgs } from "node:util";
-import { notBuiltYet } from "../policy/engine.js";
+import { watch } from "../approval/watch.js";
 import { loadPolicyFile, loadPreset, type Policy, StartupError } from "../policy/load.js";
 import { MODES, PRESET_NAMES } from "../policy/schema.js";
 import { openStdout } from "../proxy/pipes.js";
@@ -10,8 +10,9 @@ import { runProxy } from "../proxy/proxy.js";
 declare const VERSION: string;
 
 const USAGE = `Usage: mcp-breakwater (--policy <file> | --preset <name>) [--mode <mode>] -- <command> [args...]
+       mcp-breakwater approve
 
-Runs an MCP server behind the proxy.
+Runs an MCP server behind the proxy. "approve" asks you about calls that need approval, and needs a terminal.
 
   --policy <file>   Use a policy file (YAML)
   --preset <name>   Use a built-in policy: ${PRESET_NAMES.join(", ")}
@@ -63,7 +64,22 @@ function readPolicy(file: string | undefined, preset: string | undefined, modeNa
   return mode ? { ...policy, mode } : policy;
 }
 
+async function approve(extra: string[]): Promise<number> {
+  if (extra.length > 0) {
+    log(`"approve" takes no options.\nFix: run mcp-breakwater approve.`);
+    return 2;
+  }
+  // Answers must come from a person, not from a pipe.
+  if (!process.stdin.isTTY || !process.stderr.isTTY) {
+    log(`"approve" needs a terminal.\nFix: run mcp-breakwater approve in a terminal window of its own.`);
+    return 2;
+  }
+  await watch(process.stdin, process.stderr);
+  return 0;
+}
+
 async function main(argv: string[]): Promise<number> {
+  if (argv[0] === "approve") return approve(argv.slice(1));
   const separator = argv.indexOf("--");
   const [command, ...args] = separator === -1 ? [] : argv.slice(separator + 1);
 
@@ -90,14 +106,7 @@ async function main(argv: string[]): Promise<number> {
     return 2;
   }
 
-  const missing = notBuiltYet(policy);
-  if (policy.mode === "observe") {
-    log("Warning: observe mode protects nothing. Every call and response is forwarded.");
-  } else if (missing.length > 0) {
-    log(`This version cannot enforce this policy, because it cannot ask for approval yet, as in ${missing.join(", ")}.`);
-    log("Fix: in a policy file, give these action: deny. Or add --mode observe, which protects nothing.");
-    return 2;
-  }
+  if (policy.mode === "observe") log("Warning: observe mode protects nothing. Every call and response is forwarded.");
   if (!policy.egress_redaction.enabled) log("Warning: egress_redaction is off, so responses are not masked.");
   for (const warning of policy.warnings) log(`Warning: ${warning}`);
   log("Warning: this version does not write the audit log yet.");

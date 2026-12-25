@@ -11,22 +11,14 @@ import type { Policy } from "./load.js";
 import type { Rule } from "./schema.js";
 
 export type Decision =
-  | { action: "allow"; rule_id: string }
+  | { action: "allow" | "require_approval"; rule_id: string }
   | {
-      action: "deny" | "require_approval";
+      action: "deny";
       rule_id: string;
       reason: string;
       /** May reach the model, so it never repeats arguments. */
       message: string;
     };
-
-/** The rules that need approval, which this version cannot ask for. Enforce mode refuses to start with any (M5). */
-export function notBuiltYet({ defaults, rules }: Policy): string[] {
-  return [
-    ...(defaults.action === "require_approval" ? ["defaults.action"] : []),
-    ...rules.filter(({ action }) => action === "require_approval").map(({ id }) => id),
-  ];
-}
 
 /** Checks a tool call or resource read. Returns undefined for other messages, which no rule covers. */
 export function decide(policy: Policy, { method, params }: JsonObject): Decision | undefined {
@@ -49,9 +41,7 @@ export function decide(policy: Policy, { method, params }: JsonObject): Decision
         if (failure) return deny(rule.id, failure);
         if (rule.action === "deny") return deny(rule.id, { reason: "denied_by_rule", message: `it denies this ${target}.` });
         if (rule.action === "require_approval") {
-          if (decision?.action === "require_approval") continue;
-          const message = `Blocked by mcp-breakwater rule '${rule.id}': it needs approval, which is not available.`;
-          decision = { action: rule.action, rule_id: rule.id, reason: "approval_required", message };
+          if (decision?.action !== "require_approval") decision = { action: rule.action, rule_id: rule.id };
         } else if (!match.partial) {
           decision ??= { action: "allow", rule_id: rule.id };
         }
@@ -64,14 +54,16 @@ export function decide(policy: Policy, { method, params }: JsonObject): Decision
 }
 
 function deny(id: string, { reason, message }: Failure): Decision {
-  const source = id === "default" ? "mcp-breakwater" : `mcp-breakwater rule '${id}'`;
-  return { action: "deny", rule_id: id, reason, message: `Blocked by ${source}: ${message}` };
+  return { action: "deny", rule_id: id, reason, message: explainBlock(id, message) };
+}
+
+export function explainBlock(id: string, message: string): string {
+  return `Blocked by ${id === "default" ? "mcp-breakwater" : `mcp-breakwater rule '${id}'`}: ${message}`;
 }
 
 function byDefault({ defaults: { action } }: Policy, target: string): Decision {
-  if (action === "allow") return { action, rule_id: "default" };
-  const message = `Blocked by mcp-breakwater: no rule allows this ${target}.`;
-  return { action, rule_id: "default", reason: "no_matching_rule", message };
+  if (action !== "deny") return { action, rule_id: "default" };
+  return deny("default", { reason: "no_matching_rule", message: `no rule allows this ${target}.` });
 }
 
 // --- Reading the message ---

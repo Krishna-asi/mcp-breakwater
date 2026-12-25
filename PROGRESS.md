@@ -1,6 +1,6 @@
 # Progress
 
-Current phase: **Phase 2.** M1 to M4 are done, and M5 has not started. M4 has not run in CI yet. Updated 2026-12-25.
+Current phase: **Phase 2.** M1 to M5 are done, and M6 has not started. M5 has not run in CI yet. Updated 2026-12-25.
 
 ## Milestones
 
@@ -10,25 +10,26 @@ Current phase: **Phase 2.** M1 to M4 are done, and M5 has not started. M4 has no
 | 2 | M1: stdio framing engine | Done 2026-12-25 |
 | 2 | M2: policy schema, presets, observe mode | Done 2026-12-25 |
 | 2 | M3: egress redaction | Done 2026-12-25 |
-| 2 | M4: rule engine, SQL check, path jail | Done 2026-12-25, waiting for approval |
-| 2 | M5: approval gate | Next |
-| 2 | M6 to M8 | Not started |
+| 2 | M4: rule engine, SQL check, path jail | Done 2026-12-25 |
+| 2 | M5: approval gate | Done 2026-12-25, waiting for approval |
+| 2 | M6: audit log | Next |
+| 2 | M7, M8 | Not started |
 | 3 | M9 to M11 | Not started |
 | 4 | M12 to M14 | Not started, except the CI workflow, which was added early |
 | 5 | M15, M16 | Not started |
 
 ## Tests
 
-| Suite | M4 on Windows 11, Node 25.2.1 | M3 in CI, Node 20 and 22 |
+| Suite | M5 on Windows 11, Node 25.2.1 | M4 in CI, Node 20 and 22 |
 |---|---|---|
-| Unit | 754 passed | Ubuntu and macOS: 484 passed, 5 skipped. Windows: 489 passed |
-| Integration (real child processes) | 159 passed, 3 skipped | Ubuntu and macOS: 148 passed. Windows: 145 passed, 3 skipped |
+| Unit | 753 passed | Ubuntu and macOS: 729 passed, 25 skipped. Windows: 754 passed |
+| Integration (real child processes) | 175 passed, 5 skipped | Ubuntu and macOS: 161 passed, 1 skipped. Windows: 159 passed, 3 skipped |
 
-[Last CI run](https://github.com/Krishna-asi/mcp-breakwater/actions/runs/51845788747), on `46eca14` (M3): all six jobs passed.
+[Last CI run](https://github.com/Krishna-asi/mcp-breakwater/actions/runs/51849150608), on `1e9db86` (M4): all six jobs passed.
 
-The 3 tests skipped on Windows cover SIGTERM, SIGINT and SIGHUP, which it does not have. Ubuntu and macOS skip 5 unit tests about Windows drive names.
+The 5 tests skipped on Windows cover SIGTERM, SIGINT and SIGHUP, which it does not have, file permissions, and `approve` in a real terminal. The last was tried by hand on Windows, in a pseudo-terminal. Ubuntu and macOS skip 25 unit tests about Windows drives and file names, and one integration test about Windows short names.
 
-To test the tests, the code was changed in one place at a time, for example by removing a check. In M2, the tests noticed 63 of 64 changes, and the last one now has its own tests. In M3, they noticed 211 of 213, and the others make no difference for realistic input. In M4, the unit tests noticed 57 of 61. One of the others has its own test since. The rest are second checks of something that is denied anyway, at least on Windows.
+To test the tests, the code was changed in one place at a time, for example by removing a check. In M2, the tests noticed 63 of 64 changes, and the last one now has its own tests. In M3, they noticed 211 of 213, and the others make no difference for realistic input. In M4, the unit tests noticed 57 of 61. One of the others has its own test since. The rest are second checks of something that is denied anyway, at least on Windows. In M5, they noticed 13 of 14. With the last one, held calls are still denied when the client leaves, only a little later.
 
 The M4 SQL check was also tried on 930,479 random hostile statements. It allowed 39,789 of them, which were then sent to a real SQLite or a real PostgreSQL (PGlite). 5,078 were valid SQL there, and none changed anything. MySQL was not tried this way.
 
@@ -66,8 +67,8 @@ Startup, measured once: the config in SPEC.md section 3 took 4.7 s to the first 
 
 ## Open issues
 
-- **Enforce mode still refuses policies that need approval (M5),** including `dev-safe` and the example in SPEC.md section 5. They run with `--mode observe`, which protects nothing, or with those rules changed to `deny`. `strict-readonly` and `pii-only` work. The audit log arrives in M6.
-- **Linux and macOS are untested for M4** until CI runs. The path jail has code of its own for them.
+- The audit log arrives in M6. Until then, enforce mode prints a warning at startup.
+- **Few clients show the hint to run `approve`.** The proxy can only write it to stderr. The model does get it, in the error after a timeout.
 - **Neon's `run_sql` is always denied by the presets,** because its SQL is inside a `params` object, which `arg_field` cannot name yet. Proposal: allow `arg_field: params.sql`.
 - One SQL text or path that is slow to check can hold up the proxy for 2 seconds before it is denied.
 - **Most passwords are not masked.** In `postgres://admin:hunter2@db.example.com` the password is masked only because it looks like an email address. With an IP address or `localhost` it reaches the model. Proposal: a detector for passwords in URLs.
@@ -79,10 +80,6 @@ Startup, measured once: the config in SPEC.md section 3 took 4.7 s to the first 
 - `package.json` is marked `private` to prevent an accidental publish. Remove at release.
 
 ## For later milestones
-
-**M5**
-
-- `decide` in [engine.ts](src/policy/engine.ts) already returns `require_approval`, and the proxy denies it. `notBuiltYet` can go.
 
 **M6**
 

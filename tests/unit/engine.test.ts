@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { keys, random } from "../fixtures/fakes.js";
 import { withTimeLimit } from "../../src/guards/limit.js";
-import { decide, notBuiltYet } from "../../src/policy/engine.js";
+import { decide } from "../../src/policy/engine.js";
 import { loadPolicyFile, loadPreset } from "../../src/policy/load.js";
 
 const dir = mkdtempSync(join(tmpdir(), "breakwater-"));
@@ -37,7 +37,7 @@ describe("rules", () => {
     const rules = actions.map((action) => ({ match: tools("x"), action }));
     expect(decider(rules).call("x")).toBe(`deny r${actions.indexOf("deny")} denied_by_rule`);
     const milder = rules.filter(({ action }) => action !== "deny");
-    expect(decider(milder).call("x")).toBe(`require_approval r${milder.findIndex(({ action }) => action === "require_approval")} approval_required`);
+    expect(decider(milder).call("x")).toBe(`require_approval r${milder.findIndex(({ action }) => action === "require_approval")}`);
   });
 
   it("a failed constraint denies, whatever another rule allows", () => {
@@ -46,7 +46,7 @@ describe("rules", () => {
       { match: tools("x"), action: "require_approval", constraints: { block_secrets: true, url_allowlist: { arg_field: "url", allowed_domains: ["a.com"] } } },
     ]);
     expect(call("x", { url: "https://b.com" })).toBe("deny r1 url_not_allowed");
-    expect(call("x", { url: "https://a.com" })).toBe("require_approval r1 approval_required");
+    expect(call("x", { url: "https://a.com" })).toBe("require_approval r1");
     expect(call("y")).toBe("allow r0");
   });
 
@@ -54,7 +54,7 @@ describe("rules", () => {
     const rules = [{ match: tools("x"), action: "allow" }];
     expect(decider(rules).call("y")).toBe("deny default no_matching_rule");
     expect(decider(rules, "allow").call("y")).toBe("allow default");
-    expect(decider(rules, "require_approval").call("y")).toBe("require_approval default no_matching_rule");
+    expect(decider(rules, "require_approval").call("y")).toBe("require_approval default");
   });
 
   it("cover only tool calls and resource reads", () => {
@@ -140,10 +140,4 @@ it("denies when a check fails or takes too long", () => {
   expect(call("x", { a: "b" })).toBe("allow default");
   expect(withTimeLimit(() => 5)).toBe(5);
   expect(() => withTimeLimit(() => { for (;;); }, 50)).toThrow(/timed out/);
-});
-
-it("names what needs an approval", () => {
-  expect(notBuiltYet(loadPreset("dev-safe"))).toEqual(["dev-safe/destructive"]);
-  expect(notBuiltYet(loadPreset("strict-readonly"))).toEqual([]);
-  expect(notBuiltYet(loadPreset("pii-only"))).toEqual([]);
 });
