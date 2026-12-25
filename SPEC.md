@@ -1,6 +1,6 @@
 # mcp-breakwater v0.1 specification
 
-Status: **approved 2026-12-25.**
+Status: **approved 2026-12-25**, including the policy layout in section 5.
 
 mcp-breakwater is a local proxy that sits between an MCP client and one stdio MCP server. It checks each tool call against a policy before the server sees it, and masks PII and secrets in what the server sends back before the client sees it. Every decision comes from parsers, patterns and rules. It makes no LLM calls and no network calls of its own.
 
@@ -83,61 +83,106 @@ Observe mode does not protect anything. It prints a warning to stderr at startup
 ## 5. Policy file
 
 ```yaml
-version: 1
-mode: enforce
-default: deny              # when no rule matches; "deny" if omitted
+version: "1"
+defaults:
+  action: deny               # for tools and resources that no rule matches
+  on_error: deny
+  approval_timeout_seconds: 30
+  audit_log: "~/.mcp-breakwater/audit.jsonl"
+
+egress_redaction:
+  enabled: true
+  detectors:
+    - email
+    - phone
+    - ssn
+    - credit_card_luhn
+    - aws_access_key
+    - github_token
+    - stripe_key
+    - anthropic_key
+    - openai_key
+    - private_key_pem
+    - jwt
+    - high_entropy
+  custom_patterns:
+    - id: internal_customer_id
+      regex: "\\bCUST-[0-9]{8}\\b"
+      replacement: "[REDACTED:INTERNAL_CUST_ID]"
 
 rules:
-  - id: db-read-only
-    tools: ["query", "*_sql"]
+  # Use Case 1: Read-only DB queries via SQL AST parsing
+  - id: db-readonly-ast
+    match:
+      tools: ["query", "execute_sql", "postgres_query"]
+    constraints:
+      sql_readonly_ast:
+        arg_field: ["sql", "query"]
+        dialect: postgresql
+        allow_statements: ["select"]
+        block_multi_statement: true
+        block_write_ctes: true
     action: allow
-    sql: { args: [sql, query], dialect: postgresql }
 
-  - id: workspace-files
-    tools: ["read_file", "write_file"]
+  # Use Case 2: Filesystem workspace jail + secret file blocklist
+  - id: fs-deny-secrets
+    match:
+      tools: ["read_file", "read_text_file", "read_multiple_files", "write_file", "list_directory"]
+    constraints:
+      path_jail:
+        arg_field: ["path", "paths"]
+        allowed_roots: ["./"]
+        deny_globs: ["**/.env*", "**/*.pem", "**/*.key", "**/.ssh/**", "**/.aws/**"]
     action: allow
-    paths:
-      args: [path]
-      roots: ["."]
-      deny: ["**/.env*", "**/.ssh/**", "**/.aws/**", "**/*.pem", "**/*.key"]
 
-  - id: workspace-resources
-    resources: ["file://**"]   # matches resources/read by URI
+  - id: fs-deny-secrets-resources
+    match:
+      resources: ["file://**"]   # matches resources/read by URI
+    constraints:
+      path_jail:
+        allowed_roots: ["./"]
+        deny_globs: ["**/.env*", "**/*.pem", "**/*.key", "**/.ssh/**", "**/.aws/**"]
     action: allow
-    paths: { roots: ["."], deny: ["**/.env*"] }
 
-  - id: fetch-allowlist
-    tools: ["fetch"]
-    action: allow
-    urls: { args: [url], domains: ["api.github.com", "*.example.com"] }
-    block_secrets: true    # deny if any argument matches a secret detector
-
-  - id: no-prod-deploys
-    tools: ["deploy"]
-    action: deny
-    when: { environment: "^prod" }
-
-  - id: destructive
-    tools: ["delete_*", "merge_pull_request"]
+  # Use Case 3: Human approval gate for mutating GitHub/Slack actions
+  - id: saas-write-approval
+    match:
+      tools: ["create_pull_request", "merge_pull_request", "delete_*", "slack_post_message"]
     action: require_approval
 
-redact:
-  detectors: [email, phone, ssn, credit_card, private_key, jwt, aws, github, stripe, anthropic, openai, high_entropy]
-  custom:
-    - { id: EMPLOYEE_ID, pattern: "EMP-[0-9]{6}" }
-
-approval: { timeout_seconds: 30 }
-audit: { path: "~/.mcp-breakwater/audit.jsonl" }
-limits: { max_message_bytes: 10485760 }
+  # Use Case 4: Domain allowlist on outbound HTTP fetch
+  - id: fetch-allowlist
+    match:
+      tools: ["fetch", "http_request"]
+    constraints:
+      url_allowlist:
+        arg_field: "url"
+        allowed_domains: ["docs.github.com", "api.github.com", "registry.npmjs.org"]
+    action: allow
 ```
 
-**What rules cover.** Each rule lists `tools` (for `tools/call`) or `resources` (URI patterns for `resources/read`), not both. On a resource rule, `paths` checks the decoded path of the `file://` URI and denies any other scheme.
+**What rules cover.** `match` lists `tools` (names for `tools/call`, where `*` matches any characters) or `resources` (URI patterns for `resources/read`), not both. Adding `args` limits the rule to calls whose arguments match the given patterns, such as `args: { environment: "^prod" }`. On a resource rule, `path_jail` takes no `arg_field`: it checks the decoded path of the `file://` URI and denies any other scheme.
 
-**Evaluation.** All matching rules are checked, and rule order never matters. The strictest result wins: `deny`, then `require_approval`, then `allow`. A failed `sql`, `paths`, `urls` or `block_secrets` check is a deny. If no rule matches, `default` applies.
+**Evaluation.** All matching rules are checked, and rule order never matters. The strictest result wins: `deny`, then `require_approval`, then `allow`. A failed constraint is a deny. If no rule matches, `defaults.action` applies.
 
-**Missing arguments.** If a rule has a `sql`, `paths` or `urls` check and the call has none of the listed arguments, or one is not a string or list of strings, the call is denied.
+**Constraints.** `sql_readonly_ast`, `path_jail` and `url_allowlist` are described below. `block_secrets: true` denies a call if any argument matches a secret detector. `arg_field` is one argument name or a list, because servers name the same argument differently. If a call has none of the listed arguments, or one is not a string or list of strings, the call is denied.
 
-**`when`.** Limits a rule to calls whose arguments match the given patterns.
+**Fixed protections.** Some keys state a protection but cannot turn it off. `on_error` accepts only `deny`, `block_multi_statement` and `block_write_ctes` accept only `true`, and `allow_statements` accepts only `["select"]`. Any other value stops the proxy from starting.
+
+**Optional keys:**
+
+| Key | If omitted |
+|---|---|
+| `mode` | `enforce` |
+| `extends` | No preset |
+| `defaults.action` | `deny` |
+| `defaults.approval_timeout_seconds` | 30 |
+| `defaults.audit_log` | `~/.mcp-breakwater/audit.jsonl` |
+| `defaults.max_message_bytes` | 10485760 |
+| `egress_redaction`, or its `detectors` | Every built-in detector is on |
+| `replacement` in a custom pattern | `[REDACTED:<ID>]`, with the pattern's `id` in capitals |
+
+A `replacement` must have the form `[REDACTED:NAME]`. `enabled: false` forwards responses unmasked and prints a warning at startup.
 
 **Presets** (`--preset <name>`, or `extends: <name>` in the file):
 
@@ -149,23 +194,26 @@ limits: { max_message_bytes: 10485760 }
 
 Presets match common tool and argument names. A server with unusual names needs its own rules.
 
-### 5.1 SQL read-only check
+### 5.1 SQL read-only check (`sql_readonly_ast`)
 
-- Parses the statement for the configured dialect (`postgresql`, `mysql`, `sqlite`) and allows only a single `SELECT`, including `WITH ... SELECT`.
+- `dialect` is required: `postgresql`, `mysql` or `sqlite`. Databases disagree on where comments and strings end, so checking against the wrong one can let a write through.
+- **Before parsing,** denies SQL with a `;` anywhere but the end, a comment, or a backslash directly before a quote, even inside a string value. The parser misreads some of these. In all three dialects it takes `SELECT '\'; DELETE FROM users; --'` for a single `SELECT`, but SQLite runs the `DELETE`.
+- Parses the statement for the configured dialect and allows only a single `SELECT`, including `WITH ... SELECT`.
 - **Anything that does not parse is denied.** Some valid but unusual queries will be blocked.
 - Denies stacked statements, mutations anywhere in the tree including CTEs, `SELECT ... INTO`, locking reads, `EXPLAIN ANALYZE`, `PRAGMA`, `ATTACH` and `COPY`.
 - Denies a built-in list of functions with side effects, such as `pg_read_file`, `lo_export`, `setval`, `dblink` and `load_extension`. The list cannot cover user-defined functions, so a read-only database role is still recommended.
 
-### 5.2 Path jail
+### 5.2 Path jail (`path_jail`)
 
+- `allowed_roots` are relative to the policy file's folder, not the working directory, because a client can start a server in `/`. With a preset and no file, the working directory is used. A root that is a whole drive or file system stops the proxy from starting.
 - Resolves `..` and symlinks with `fs.realpath`. For a file that does not exist yet, it resolves the nearest existing parent.
-- Relative paths resolve against the proxy's working directory, which the server inherits.
-- `deny` patterns are checked against both the requested and the resolved path.
+- Relative paths in a call resolve against the proxy's working directory, which the server inherits.
+- `deny_globs` are checked against both the requested and the resolved path. A pattern ending in `/**` also covers the folder itself.
 - Rejects null bytes and, on Windows, UNC paths, device names and alternate data streams. Windows comparisons ignore case.
 
-### 5.3 URL allowlist
+### 5.3 URL allowlist (`url_allowlist`)
 
-- Parses with the WHATWG URL parser and compares exact hostnames. `*.example.com` matches subdomains but not `example.com`.
+- Parses with the WHATWG URL parser and compares exact hostnames, so `npmjs.org` does not cover `registry.npmjs.org`. `*.example.com` matches subdomains but not `example.com`.
 - Only `http` and `https`. URLs with embedded credentials are denied, as are IP addresses unless listed.
 
 ## 6. Egress redaction
@@ -199,7 +247,7 @@ Each approval covers one call. Under MCP 2026-07-28, a tool that asks for more i
 | `-31002` | Approval rejected or timed out |
 
 ```json
-{"jsonrpc":"2.0","id":7,"error":{"code":-31001,"message":"Blocked by mcp-breakwater rule 'db-read-only': DELETE is not allowed, only SELECT.","data":{"rule_id":"db-read-only","reason":"sql_not_read_only"}}}
+{"jsonrpc":"2.0","id":7,"error":{"code":-31001,"message":"Blocked by mcp-breakwater rule 'db-readonly-ast': DELETE is not allowed, only SELECT.","data":{"rule_id":"db-readonly-ast","reason":"sql_not_read_only"}}}
 ```
 
 Messages name the rule and reason and never repeat argument values. MCP clients may, but do not have to, show protocol errors to the model.
@@ -274,7 +322,7 @@ Restart Claude Code to start using it.
 - Each error states the field, the reason and a one-line fix:
 
 ```
-policy.yaml:7  rules[0].sql.dialect: "postgres" is not supported.
+policy.yaml:36  rules[0].constraints.sql_readonly_ast.dialect: "postgres" is not supported.
 Fix: use one of postgresql, mysql, sqlite.
 ```
 
@@ -287,7 +335,7 @@ Exit codes: `0` success, `1` runtime failure, `2` invalid policy, config or usag
 | Bundle all dependencies into the published file | `node-sql-parser` is 92 MB unpacked, too slow for a first `npx`. The three dialects we need are under 1 MB in total | Third-party license notices must ship with the bundle |
 | Node 20 minimum | Requested, and still widely installed | Node 20 reached end of life on 2026-04-30. Vitest stays on 4.x, since 5.x needs Node 22.12+ |
 | `require_approval` over local HTTP | Works on all three platforms with no dependencies | Same-user processes are trusted |
-| Rules are order-independent | Reordering a file cannot open a hole | Exceptions to a deny must be written into its patterns or `when` |
+| Rules are order-independent | Reordering a file cannot open a hole | Exceptions to a deny must be written into its patterns or `match.args` |
 
 Performance target: under 5 ms added per tool call at p99, measured in M8.
 
