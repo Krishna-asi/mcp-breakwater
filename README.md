@@ -1,1 +1,200 @@
 # mcp-breakwater
+
+A local proxy that sits between an AI client, such as Claude or Cursor, and an MCP server. It checks every tool call before the server sees it, and masks personal data and secrets in what comes back before the model sees it.
+
+- **Blocks risky calls.** SQL that writes, files outside your project, secret files, and web addresses you have not allowed.
+- **Asks you first.** Calls such as `delete_*` can wait until you approve them in a terminal.
+- **Masks responses.** Emails, phone numbers, SSNs, card numbers, API keys, private keys and more become tags such as `[REDACTED:EMAIL]`.
+- **Predictable.** Decisions come from parsers, patterns and your rules. It makes no LLM calls and no network calls of its own.
+- **Denies when in doubt.** If a check fails or nobody answers, the call is blocked.
+
+```
+AI client  -->  mcp-breakwater: check, ask  -->  MCP server
+AI client  <--  mcp-breakwater: mask        <--  MCP server
+```
+
+> **Status: in development.** It is not on npm yet, so you run it from source. There is no audit log yet, and the planned commands `init`, `wrap`, `audit` and `doctor` do not exist yet. See [PROGRESS.md](PROGRESS.md).
+
+## Install
+
+You need Node.js 20 or later, on Windows, macOS or Linux.
+
+```sh
+git clone https://github.com/Krishna-asi/mcp-breakwater.git
+cd mcp-breakwater
+npm ci
+npm run build
+node dist/cli.js --help
+```
+
+## Use
+
+### 1. Put it in front of your server
+
+In your client's MCP config, put mcp-breakwater before the server's own command. Everything after `--` is that command, unchanged.
+
+Before:
+
+```json
+{
+  "mcpServers": {
+    "files": {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-filesystem", "/path/to/project"]
+    }
+  }
+}
+```
+
+After:
+
+```json
+{
+  "mcpServers": {
+    "files": {
+      "command": "node",
+      "args": [
+        "/path/to/mcp-breakwater/dist/cli.js",
+        "--policy", "/path/to/project/breakwater.yaml",
+        "--",
+        "npx", "-y", "@modelcontextprotocol/server-filesystem", "/path/to/project"
+      ]
+    }
+  }
+}
+```
+
+Use full paths. On Windows, write them with `/`, as in `C:/code/project`. Wrap each server separately, then restart the client.
+
+### 2. Choose a policy
+
+The config above expects this file at `/path/to/project/breakwater.yaml`:
+
+```yaml
+version: "1"
+extends: dev-safe
+```
+
+It builds on one of three presets:
+
+| Preset | What it does |
+|---|---|
+| `strict-readonly` | Allows only tools that look read-only, read-only SQL, and reading files in the project folder. Blocks the rest |
+| `dev-safe` | Allows most tools. Blocks SQL writes, keeps file tools in the project folder and away from secret files, and asks before tools named like `delete_*` |
+| `pii-only` | Allows every call and only masks responses |
+
+All three mask responses. They recognize common tool names, so a server with unusual names needs rules of its own.
+
+Without a file, use `--preset dev-safe` in place of `--policy <file>`. The project folder is then the folder the client starts the server in. Many desktop apps do not start it in your project, so a file is safer for servers that work with files.
+
+### 3. Approve calls
+
+Keep this open in a terminal:
+
+```sh
+node /path/to/mcp-breakwater/dist/cli.js approve
+```
+
+It shows each waiting call, with secrets masked:
+
+```
+Call:   delete_branch
+Rule:   dev-safe/destructive
+Folder: /path/to/project
+{
+  "branch": "old-feature"
+}
+Expires in 30 s.
+Approve this call? [y/N]
+```
+
+Only `y` or `yes` approves, and only that one call. After 30 seconds without an answer, the call is denied.
+
+## Write your own rules
+
+Add rules to the policy file:
+
+```yaml
+version: "1"
+extends: dev-safe
+
+defaults:
+  approval_timeout_seconds: 60
+
+rules:
+  # Ask before anything that others will see
+  - id: ask-before-posting
+    match:
+      tools: ["create_pull_request", "merge_pull_request", "slack_post_message"]
+    action: require_approval
+
+  # Fetch only from these sites
+  - id: fetch-allowlist
+    match:
+      tools: ["fetch"]
+    constraints:
+      url_allowlist:
+        arg_field: url
+        allowed_domains: ["docs.github.com", "*.npmjs.org"]
+    action: allow
+
+  # Never use this tool
+  - id: no-shell
+    match:
+      tools: ["run_command"]
+    action: deny
+
+  # Name your database, so that fewer harmless queries are blocked
+  - id: dev-safe/sql
+    match:
+      tools: ["query", "execute_sql"]
+    constraints:
+      sql_readonly_ast:
+        arg_field: ["sql", "query"]
+        dialect: postgresql # or mysql, sqlite
+    action: allow
+
+egress_redaction:
+  custom_patterns:
+    - id: customer_id
+      regex: '\bCUST-[0-9]{8}\b'
+```
+
+- All matching rules count, in any order. The strictest result wins: `deny`, then `require_approval`, then `allow`.
+- Your rules are added to the preset's. An ID such as `dev-safe/sql` replaces that preset rule, so list every tool it should cover.
+- A mistake in the file stops the proxy from starting. The message names the line and the fix.
+
+[SPEC.md](SPEC.md#5-policy-file) describes every option.
+
+## When something is blocked
+
+The model gets an error that names the rule. The same message goes to stderr, which most clients keep in their MCP logs.
+
+| Code | Meaning | What to do |
+|---|---|---|
+| `-31001` | A rule denied the call | Change the rule, if the call should be allowed |
+| `-31002` | The call was not approved | Run `approve`, then try again |
+
+`--mode observe` turns off all blocking and masking, to check whether mcp-breakwater causes a problem. Do not leave it on.
+
+## Limits
+
+- **It is not a sandbox.** It checks calls from the client. It cannot stop what the server program does by itself.
+- **Use a read-only database user too.** The SQL check cannot know every function in your database.
+- **It blocks some harmless SQL.** With a preset alone, a query must be valid and read-only in PostgreSQL, MySQL and SQLite. Naming your database helps.
+- **It does not mask everything.** Names, street addresses and most passwords have no reliable pattern.
+- **It does not detect prompt injection.**
+- **Only local servers.** It works with servers that the client starts with a command (stdio), not with remote ones over HTTP.
+
+## Development
+
+```sh
+npm run typecheck
+npm test
+```
+
+To report a vulnerability, see [SECURITY.md](SECURITY.md).
+
+## License
+
+[Apache-2.0](LICENSE)
