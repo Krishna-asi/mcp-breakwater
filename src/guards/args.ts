@@ -4,6 +4,10 @@ import { foldCase, isObject, type JsonObject } from "../proxy/message.js";
 export interface Failure {
   reason: string;
   message: string;
+  /** What the caller can do about it, on one line. The model reads it, so whatever changes the policy is up to the user. */
+  fix: string;
+  /** The argument it is about, named as in the policy. */
+  field?: string;
 }
 
 export const isFailure = (value: object): value is Failure => "reason" in value;
@@ -18,16 +22,36 @@ export function readArguments(args: JsonObject): Arguments {
   return new Map(Object.entries(args).map(([name, value]) => [foldCase(name), value]));
 }
 
-/** The texts in the arguments that a constraint covers. */
-export function readTexts(args: Arguments, fields: readonly string[]): string[] | Failure {
-  const values = fields.map(foldCase).filter((name) => args.has(name)).flatMap((name) => args.get(name));
-  if (values.length === 0) {
-    return { reason: "missing_argument", message: "the call has none of the arguments that this rule checks." };
+/** Checks the texts in the arguments that a constraint covers. */
+export function checkTexts(
+  args: Arguments,
+  fields: readonly string[],
+  check: (text: string) => Failure | undefined,
+): Failure | undefined {
+  const present = fields.filter((field) => args.has(foldCase(field)));
+  if (present.length === 0) {
+    const message = `the call has none of the arguments that this rule checks: ${fields.join(", ")}.`;
+    return { reason: "missing_argument", message, fix: "send one of them. If the tool has none, ask the user to correct arg_field in the policy" };
   }
-  if (!values.every((value) => typeof value === "string") || values.some(holdsJson)) {
-    return { reason: "invalid_argument", message: "an argument that this rule checks is not text or a list of texts." };
+  const texts = new Map<string, string[]>();
+  for (const field of present) {
+    const values = [args.get(foldCase(field))].flat();
+    if (!values.every((value) => typeof value === "string") || values.some(holdsJson)) {
+      const message = "it is not text or a list of texts.";
+      return { reason: "invalid_argument", message, fix: "send it as plain text, without JSON inside", field };
+    }
+    texts.set(field, values);
   }
-  return values;
+  if ([...texts.values()].every((values) => values.length === 0)) {
+    return { reason: "missing_argument", message: "it is an empty list.", fix: "send at least one text", field: present[0]! };
+  }
+  for (const [field, values] of texts) {
+    for (const text of values) {
+      const failure = check(text);
+      if (failure) return { ...failure, field };
+    }
+  }
+  return undefined;
 }
 
 /** Some servers turn '["/etc/passwd"]' into a list, which would then not be what was checked. */

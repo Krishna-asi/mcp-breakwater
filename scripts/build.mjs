@@ -20,7 +20,12 @@ const { metafile } = await build({
   define: { VERSION: JSON.stringify(version) },
   // Bundled CommonJS dependencies call require(), which ES modules do not have.
   banner: {
-    js: 'import { createRequire as __createRequire } from "node:module"; const require = __createRequire(import.meta.url);',
+    // Older versions of Node would stop with an error about missing functions. npx only warns.
+    js: `import { createRequire as __createRequire } from "node:module"; const require = __createRequire(import.meta.url);
+if (Number(process.versions.node.split(".")[0]) < 20) {
+  process.stderr.write("[mcp-breakwater] Node.js " + process.versions.node + " is too old.\\n[mcp-breakwater] Fix: install Node.js 20 or later.\\n");
+  process.exit(2);
+}`,
   },
 });
 

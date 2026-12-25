@@ -13,6 +13,7 @@ export type ClientCheck =
       ok: false;
       code: number;
       reason: string;
+      fix: string;
       id: RequestId | null;
       reply: boolean;
       /** Only if it can be read in just one way. */
@@ -34,37 +35,37 @@ const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
  */
 export function checkClientLine(line: Buffer): ClientCheck {
   const text = decode(line);
-  if (text === undefined) return reject(PARSE_ERROR, "message is not valid UTF-8");
+  if (text === undefined) return reject(PARSE_ERROR, "message is not valid UTF-8", "send the text as UTF-8");
 
   let value: unknown;
   try {
     value = JSON.parse(text);
   } catch {
-    return reject(PARSE_ERROR, "message is not valid JSON");
+    return reject(PARSE_ERROR, "message is not valid JSON", "send one complete JSON object on each line");
   }
-  if (Array.isArray(value)) return reject(INVALID_REQUEST, "batch messages are not supported");
-  if (!isObject(value)) return reject(INVALID_REQUEST, "message is not a JSON object");
+  if (Array.isArray(value)) return reject(INVALID_REQUEST, "batch messages are not supported", "send each message on a line of its own");
+  if (!isObject(value)) return reject(INVALID_REQUEST, "message is not a JSON object", "send a JSON-RPC 2.0 object");
 
   const id = isRequestId(value["id"]) ? value["id"] : null;
   const ambiguity = findAmbiguousKey(text);
-  if (ambiguity) return reject(INVALID_REQUEST, ambiguity, id);
+  if (ambiguity) return reject(INVALID_REQUEST, ambiguity.reason, ambiguity.fix, id);
 
-  if (value["jsonrpc"] !== "2.0") return reject(INVALID_REQUEST, 'jsonrpc must be "2.0"', id);
+  if (value["jsonrpc"] !== "2.0") return reject(INVALID_REQUEST, 'jsonrpc must be "2.0"', 'add "jsonrpc": "2.0"', id);
   if ("id" in value && id === null) {
-    return reject(INVALID_REQUEST, "id must be a string or number");
+    return reject(INVALID_REQUEST, "id must be a string or number", "send another id, or none for a notification");
   }
 
   const isResponse = "result" in value || "error" in value;
   if ("method" in value) {
     if (typeof value["method"] !== "string") {
-      return reject(INVALID_REQUEST, "method must be a string", id);
+      return reject(INVALID_REQUEST, "method must be a string", "send a method such as tools/call", id);
     }
-    if (isResponse) return reject(INVALID_REQUEST, "message has both method and result or error", id);
+    if (isResponse) return reject(INVALID_REQUEST, "message has both method and result or error", "send a request or a response, not both in one", id);
     if (value["method"] === "tools/call" && id === null) {
-      return { ...reject(INVALID_REQUEST, "tools/call has no id"), reply: false, message: value, text };
+      return { ...reject(INVALID_REQUEST, "tools/call has no id", "add an id, so that the call can be answered"), reply: false, message: value, text };
     }
   } else if (!isResponse || id === null) {
-    return reject(INVALID_REQUEST, "message is not a request, notification or response", id);
+    return reject(INVALID_REQUEST, "message is not a request, notification or response", "add a method, or an id with a result or error", id);
   }
   return { ok: true, message: value, text };
 }
@@ -138,7 +139,7 @@ const FOLDED_DEPTH = 3; // envelope, params, and the direct children of params
  * and case variants near the top level, which Go's encoding/json treats as equal.
  * The text must already have passed JSON.parse.
  */
-function findAmbiguousKey(text: string): string | undefined {
+function findAmbiguousKey(text: string): { reason: string; fix: string } | undefined {
   // One entry per open container: the keys seen so far, or null for an array.
   const stack: (Set<string> | null)[] = [];
   let expectKey = false;
@@ -171,11 +172,11 @@ function findAmbiguousKey(text: string): string | undefined {
         const depth = stack.length;
         const folded = foldCase(key);
         if (key !== folded && KNOWN_KEYS[depth]?.has(folded)) {
-          return "message has a protocol key with unexpected letter case";
+          return { reason: "message has a protocol key with unexpected letter case", fix: "write keys such as method and params in lower case" };
         }
         const seen = stack.at(-1)!;
         const identity = depth <= FOLDED_DEPTH ? folded : key;
-        if (seen.has(identity)) return "message has duplicate object keys";
+        if (seen.has(identity)) return { reason: "message has duplicate object keys", fix: "use each key once. Letter case does not make two keys different" };
         seen.add(identity);
         break;
       }
@@ -205,6 +206,6 @@ export function isRequestId(value: unknown): value is RequestId {
   return typeof value === "string" || typeof value === "number";
 }
 
-function reject(code: number, reason: string, id: RequestId | null = null) {
-  return { ok: false as const, code, reason, id, reply: true };
+function reject(code: number, reason: string, fix: string, id: RequestId | null = null) {
+  return { ok: false as const, code, reason, fix, id, reply: true };
 }

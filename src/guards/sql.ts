@@ -16,8 +16,9 @@ type Dialect = SqlReadonly["dialect"][number];
 
 const PARSERS = { postgresql, mysql, sqlite };
 
-const denied = (message: string): Failure => ({ reason: "sql_not_read_only", message });
-const unparsed = (message: string): Failure => ({ reason: "sql_not_parsed", message });
+const ONLY_SELECT = "send one SELECT statement, or ask the user to make the change";
+const denied = (message: string, fix = ONLY_SELECT): Failure => ({ reason: "sql_not_read_only", message, fix });
+const unparsed = (message: string, fix: string): Failure => ({ reason: "sql_not_parsed", message, fix });
 
 export function checkSql(text: string, { dialect: dialects }: SqlReadonly): Failure | undefined {
   const sql = text.replace(/^[ \t\r\n]+/, "").trimEnd().replace(/;$/, "");
@@ -25,19 +26,28 @@ export function checkSql(text: string, { dialect: dialects }: SqlReadonly): Fail
   if (problem) return problem;
   for (const dialect of dialects) {
     const tokens = tokenize(sql, dialect);
-    if (!tokens) return unparsed(`the SQL uses quotes, numbers or characters in a way that is not supported for ${dialect}.`);
-    const failure = checkTokens(tokens) ?? checkTree(sql, dialect);
+    if (!tokens) {
+      const message = `the SQL uses quotes, numbers or characters in a way that is not supported for ${dialect}.`;
+      return unparsed(message, otherSql(dialects));
+    }
+    const failure = checkTokens(tokens) ?? checkTree(sql, dialect, dialects);
     if (failure) return failure;
   }
   return undefined;
 }
 
+/** A query that is fine in the user's database can fail here because a rule lists other databases too. */
+function otherSql(dialects: readonly Dialect[]): string {
+  if (dialects.length === 1) return "correct it, or write it in simpler SQL";
+  return `use SQL that works in all of ${dialects.join(", ")}, or ask the user to set the rule's dialect to the one database they use`;
+}
+
 /** What is refused even inside a string, because parsers and databases disagree on where a string ends. */
 function checkText(sql: string): Failure | undefined {
-  if (sql.includes(";")) return denied("a semicolon is allowed only at the end.");
-  if (/--|\/\*/.test(sql)) return denied("SQL comments are not allowed, not even inside a string.");
-  if (/\\['"`]/.test(sql)) return denied("a backslash before a quote is not allowed.");
-  if (/(?![\t\r\n])\p{Cc}/u.test(sql)) return denied("the SQL contains an invisible character.");
+  if (sql.includes(";")) return denied("a semicolon is allowed only at the end.", "send one statement, with no other semicolon");
+  if (/--|\/\*/.test(sql)) return denied("SQL comments are not allowed, not even inside a string.", "remove every -- and /*");
+  if (/\\['"`]/.test(sql)) return denied("a backslash before a quote is not allowed.", "write a quote inside a string twice, as in 'it''s'");
+  if (/(?![\t\r\n])\p{Cc}/u.test(sql)) return denied("the SQL contains an invisible character.", "remove control characters");
   return undefined;
 }
 
@@ -129,16 +139,20 @@ function checkTokens(tokens: Token[]): Failure | undefined {
     }
     if (kind === "word") {
       if (WRITE_WORDS.has(text)) return denied(`${text.toUpperCase()} is not allowed, only SELECT.`);
-      if (after?.kind === "word" && LOCKING.has(`${text} ${after.text}`)) return denied("locking rows is not allowed.");
+      if (after?.kind === "word" && LOCKING.has(`${text} ${after.text}`)) return denied("locking rows is not allowed.", "remove FOR UPDATE, FOR SHARE or LOCK IN SHARE MODE");
     }
     // PostgreSQL also calls a function for ('x'::text).name.
     const isCall = isSymbol(after, "(") || (isSymbol(before, ".") && isSymbol(tokens[i - 2], ")"));
-    if (isCall && hasSideEffects(text)) return denied("the SQL calls a function that may have side effects.");
+    if (isCall && hasSideEffects(text)) {
+      return denied("the SQL calls a function that may have side effects.", "leave that function out");
+    }
     // SQLite also calls these without brackets.
-    if (text.startsWith("pragma_") && !READING_PRAGMAS.has(text)) return denied("the SQL uses a PRAGMA that may have side effects.");
+    if (text.startsWith("pragma_") && !READING_PRAGMAS.has(text)) {
+      return denied("the SQL uses a PRAGMA that may have side effects.", "leave it out");
+    }
   }
   // The parser needs very long for texts with an open bracket.
-  if (depth !== 0) return unparsed("the SQL has a bracket without its partner.");
+  if (depth !== 0) return unparsed("the SQL has a bracket without its partner.", "close every bracket");
 
   const first = tokens.find(({ text }) => text !== "(");
   if (first?.kind === "word" && (first.text === "select" || first.text === "with")) return undefined;
@@ -192,16 +206,16 @@ function hasSideEffects(name: string): boolean {
 
 const WRITING_NODES = new Set(["insert", "update", "delete", "replace", "merge", "into"]);
 
-function checkTree(sql: string, dialect: Dialect): Failure | undefined {
+function checkTree(sql: string, dialect: Dialect, dialects: readonly Dialect[]): Failure | undefined {
   let tree: unknown;
   try {
     tree = new PARSERS[dialect].Parser().astify(sql, { database: dialect });
   } catch {
     // The parser's own message quotes the SQL.
-    return unparsed(`the SQL could not be parsed as ${dialect}.`);
+    return unparsed(`the SQL could not be parsed as ${dialect}.`, otherSql(dialects));
   }
   const statements = Array.isArray(tree) ? tree : [tree];
-  if (statements.length !== 1) return denied("only one statement is allowed.");
+  if (statements.length !== 1) return denied("only one statement is allowed.", "send one SELECT statement");
 
   // A list of its own instead of recursion, because a statement can be nested deeper than the call stack allows.
   const waiting: [key: string, node: unknown][] = [["ast", statements[0]]];
@@ -211,7 +225,7 @@ function checkTree(sql: string, dialect: Dialect): Failure | undefined {
     const { type, ast, locking_read } = node as { type?: unknown; ast?: unknown; locking_read?: unknown };
     const isStatement = key === "ast" || key === "_next" || (key === "stmt" && !ast);
     if ((isStatement && type !== "select") || WRITING_NODES.has(type as string)) return denied("only SELECT is allowed.");
-    if (locking_read) return denied("locking rows is not allowed.");
+    if (locking_read) return denied("locking rows is not allowed.", "remove FOR UPDATE, FOR SHARE or LOCK IN SHARE MODE");
     for (const [name, child] of Object.entries(node)) waiting.push([name, child]);
   }
   return undefined;

@@ -12,7 +12,7 @@ const isWindows = process.platform === "win32";
 /** Longer paths do not work on Linux or macOS. */
 const MAX_LENGTH = 4_096;
 
-const denied = (message: string): Failure => ({ reason: "path_not_allowed", message });
+const denied = (message: string, fix: string): Failure => ({ reason: "path_not_allowed", message, fix });
 
 /** Checks a path argument. The protected paths are denied even if they are inside a root. */
 export function checkPath(text: string, jail: PathJail, protectedPaths: readonly string[] = []): Failure | undefined {
@@ -25,16 +25,16 @@ export function checkPath(text: string, jail: PathJail, protectedPaths: readonly
 
 /** Checks the URI of a resource. */
 export function checkFileUri(uri: string, jail: PathJail, protectedPaths: readonly string[] = []): Failure | undefined {
-  if (!/^file:\/\/\/(?!\/)/i.test(uri) || !URL.canParse(uri)) return denied("only URIs that start with file:/// are allowed.");
+  if (!/^file:\/\/\/(?!\/)/i.test(uri) || !URL.canParse(uri)) return denied("only URIs that start with file:/// are allowed.", "write it as in file:///folder/file.txt");
   const { search, hash, pathname } = new URL(uri);
-  if (search || hash) return denied("file URIs with ? or # are not allowed.");
+  if (search || hash) return denied("file URIs with ? or # are not allowed.", "remove that part, or write the characters as %3F and %23");
   // new URL() has removed every "..". Some servers only cut off the "file://" and decode the rest.
   for (const encoded of [pathname, uri.slice("file://".length)]) {
     let path: string;
     try {
       path = decodeURIComponent(encoded);
     } catch {
-      return denied("the URI has a % that is not part of a code.");
+      return denied("the URI has a % that is not part of a code.", "write a % as %25");
     }
     const failure = checkPath(isWindows ? path.replace(/^\/(?=[a-z]:)/i, "") : path, jail, protectedPaths);
     if (failure) return failure;
@@ -56,12 +56,15 @@ function readings(text: string): string[] {
 }
 
 function checkOne(path: string, jail: PathJail, protectedPaths: readonly string[]): Failure | undefined {
-  if (/\p{Cc}/u.test(path)) return denied("the path contains an invisible character.");
-  if (path.length > MAX_LENGTH) return denied("the path is too long.");
-  if (/^~[^\\/]/.test(path)) return denied("the path names another user's home folder.");
-  if (/^[a-z][a-z\d+.-]+:[\\/]/i.test(path)) return denied("URLs are not allowed as a path.");
+  if (/\p{Cc}/u.test(path)) return denied("the path contains an invisible character.", "remove control characters such as line breaks");
+  if (path.length > MAX_LENGTH) return denied("the path is too long.", `use at most ${MAX_LENGTH} characters`);
+  if (/^~[^\\/]/.test(path)) return denied("the path names another user's home folder.", "use a path inside the allowed folders. For a file whose name starts with ~, write ./ before it");
+  if (/^[a-z][a-z\d+.-]+:[\\/]/i.test(path)) return denied("URLs are not allowed as a path.", "send a file path");
   if (isWindows && isSpecialOnWindows(path)) {
-    return denied("network paths, devices, data streams, and names that Windows changes are not allowed.");
+    return denied(
+      "network paths, devices, data streams, and names that Windows changes are not allowed.",
+      "use a normal path, such as C:\\folder\\file.txt, without a dot or space at the end of a name",
+    );
   }
 
   const requested = resolve(path);
@@ -71,7 +74,7 @@ function checkOne(path: string, jail: PathJail, protectedPaths: readonly string[
   try {
     found = [...new Set([requested, unresolved])].map(realPath);
   } catch {
-    return denied("the path could not be resolved.");
+    return denied("the path could not be resolved.", "check that every folder and link in it exists and can be read");
   }
 
   // Resolved on every call, because a folder can be replaced by a link at any time.
@@ -84,15 +87,15 @@ function checkOne(path: string, jail: PathJail, protectedPaths: readonly string[
     }
   });
   if (!found.every((real) => roots.some((root) => isInside(real, root)))) {
-    return denied("the path is outside the allowed folders.");
+    return denied("the path is outside the allowed folders.", "use a path inside them, or ask the user to add the folder to allowed_roots");
   }
   const all = [requested, ...found];
   if (all.some((full) => jail.deny_globs.some((glob) => isCovered(full, glob, [...jail.allowed_roots, ...roots])))) {
-    return denied("the path matches deny_globs.");
+    return denied("the path matches deny_globs.", "leave this file alone. The policy keeps it from being read or changed");
   }
   const own = protectedPaths.flatMap((folder) => [folder, realPath(folder)]);
   if (all.some((full) => own.some((folder) => isInside(full, folder)))) {
-    return denied("the path belongs to mcp-breakwater.");
+    return denied("the path belongs to mcp-breakwater.", "leave this file alone. Only the user may change it");
   }
   return undefined;
 }

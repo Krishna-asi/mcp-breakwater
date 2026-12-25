@@ -90,7 +90,7 @@ export class AuditLog {
     } catch (error) {
       if (!this.failing) {
         const effect = this.#mode === "enforce" ? "Calls are denied until it works again" : "Calls are missing from it";
-        this.#log(`Cannot write the audit log "${this.#path}" (${codeOf(error)}). ${effect}.`);
+        this.#log(`Cannot write the audit log "${this.#path}" (${codeOf(error)}). ${effect}. Fix: free disk space, or check the file's permissions.`);
       }
       this.failing = true;
     }

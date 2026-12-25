@@ -1,6 +1,6 @@
 # Progress
 
-Current phase: **Phase 3.** M1 to M9 are done, and M10 has not started. M9 has not run in CI yet. Updated 2026-12-25.
+Current phase: **Phase 3.** M1 to M10 are done, and M11 has not started. M10 has not run in CI yet. Updated 2026-12-25.
 
 ## Milestones
 
@@ -15,26 +15,28 @@ Current phase: **Phase 3.** M1 to M9 are done, and M10 has not started. M9 has n
 | 2 | M6: audit log | Done 2026-12-25 |
 | 2 | M7: setup commands | Done 2026-12-25 |
 | 2 | M8: benchmarks | Done 2026-12-25 |
-| 3 | M9: demo sandbox | Done 2026-12-25, waiting for approval |
-| 3 | M10: error messages and differences between systems | Next |
-| 3 | M11: automated check that a fresh install takes under 60 seconds | Not started |
+| 3 | M9: demo sandbox | Done 2026-12-25 |
+| 3 | M10: error messages and differences between systems | Done 2026-12-25, waiting for approval |
+| 3 | M11: automated check that a fresh install takes under 60 seconds | Next |
 | 4 | M12 to M14 | Not started, except the CI workflow, which was added early |
 | 5 | M15, M16 | Not started |
 
 ## Tests
 
-| Suite | M9 on Windows 11, Node 25.2.1 | M8 in CI, Node 20 and 22 |
+| Suite | M10 on Windows 11, Node 25.2.1 | M9 in CI, Node 20 and 22 |
 |---|---|---|
 | Unit | 810 passed | Ubuntu and macOS: 785 passed, 25 skipped. Windows: 810 passed |
-| Integration (real child processes) | 233 passed, 9 skipped | Ubuntu and macOS: 236 passed, 2 skipped. Windows: 229 passed, 9 skipped |
+| Integration (real child processes) | 269 passed, 10 skipped | Ubuntu and macOS: 240 passed, 2 skipped. Windows: 233 passed, 9 skipped |
 
-[Last CI run](https://github.com/Krishna-asi/mcp-breakwater/actions/runs/51860581615), on `a78419f` (M8): all six jobs passed.
+[Last CI run](https://github.com/Krishna-asi/mcp-breakwater/actions/runs/51861925205), on `39f6db3` (M9): all six jobs passed.
 
 [The first CI run of M5](https://github.com/Krishna-asi/mcp-breakwater/actions/runs/51850821858), on `e1f3fc8`, passed on Ubuntu and macOS and failed on Windows. It found a real bug: the proxy crashed if `approve` asked about a call at the moment it was decided. This is fixed and has its own test.
 
-The 9 tests skipped on Windows cover SIGTERM, SIGINT and SIGHUP, which it does not have, file permissions and links, and the questions of `approve` and `wrap` in a real terminal. `approve` and `init` were tried by hand on Windows, in a pseudo-terminal. Ubuntu and macOS skip 25 unit tests about Windows drives and file names, and two integration tests: one about Windows short names, and one about where Windows keeps the settings of Claude Desktop.
+The 10 tests skipped on Windows cover SIGTERM, SIGINT and SIGHUP, which it does not have, file permissions and links, a server file that is not executable, and the questions of `approve` and `wrap` in a real terminal. `approve` and `init` were tried by hand on Windows, in a pseudo-terminal. Ubuntu and macOS skip 25 unit tests about Windows drives and file names, and two integration tests: one about Windows short names, and one about where Windows keeps the settings of Claude Desktop.
 
 To test the tests, the code was changed in one place at a time, for example by removing a check. In M2, the tests noticed 63 of 64 changes, and the last one now has its own tests. In M3, they noticed 211 of 213, and the others make no difference for realistic input. In M4, the unit tests noticed 57 of 61. One of the others has its own test since. The rest are second checks of something that is denied anyway, at least on Windows. In M5, they noticed 13 of 14. With the last one, held calls are still denied when the client leaves, only a little later. In M6, they noticed 16 of 17. The last one only saves memory. In M7, they noticed 17 of 19, and the other two now have tests. An intermittent failure also showed that `doctor` could call a good setup broken, in 3 of 190 runs. Its test secrets are now the same every time. In M8, they noticed all 5 changes to the faster masking code, which is also compared with the regex that it replaced on 50,000 texts.
+
+M10 checks the messages by causing each problem in the built CLI, such as 23 kinds of blocked calls. The packed package is also started by the real `npx`, offline and with an empty cache, from a folder with a space and an accent in its name.
 
 The M4 SQL check was also tried on 930,479 random hostile statements. It allowed 39,789 of them, which were then sent to a real SQLite or a real PostgreSQL (PGlite). 5,078 were valid SQL there, and none changed anything. MySQL was not tried this way.
 
@@ -100,7 +102,7 @@ Startup, measured once: the config in SPEC.md section 3 took 4.7 s to the first 
 
 - **A call that is still running when the proxy is killed is missing from the audit log.** Its line is written at the answer, because it counts the masked values. Writing a line before the call as well would close this gap, at the price of two lines per call.
 - **Some file paths are masked by `high_entropy`.** A file directly in a macOS temp folder can come back as `/var/folders/td/[REDACTED:HIGH_ENTROPY]/received`, so the model cannot open it. Found in CI. Proposal: check each part of a path on its own.
-- **No model has used the proxy in a real client yet.** Claude Code 2.1.114 connects to the demo server through a config that `init` wrote (`claude mcp list`, on Windows). Claude Desktop and Cursor were not tried.
+- **No model has used the proxy in a real client yet.** Claude Code 2.1.114 connects to the demo server through a config that `init` wrote (`claude mcp list`, on Windows), and also if the config starts the proxy with `npx`. Claude Desktop and Cursor were not tried.
 - Servers in `~/.claude.json` are not wrapped by `init`. Many Claude Code users have theirs there, since `claude mcp add --scope user` and the default local scope use that file. `init` stops with a hint if it finds no others.
 - Until the package is on npm, configs point to the folder of the local build and to the version of Node that ran `init`. Moving or updating either breaks them, until `wrap --undo` and `wrap` are run again.
 - The audit log grows without limit. It can be moved or deleted at any time.
@@ -117,11 +119,6 @@ Startup, measured once: the config in SPEC.md section 3 took 4.7 s to the first 
 - `package.json` is marked `private` to prevent an accidental publish. Remove at release.
 
 ## For later milestones
-
-**M10**
-
-- Every policy error, blocked call and failed command names the exact field, the reason and a one-line fix.
-- Check cold starts with `npx`, path separators and starting servers on Windows, macOS and Linux.
 
 **M11**
 

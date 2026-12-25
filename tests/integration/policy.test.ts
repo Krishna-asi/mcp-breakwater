@@ -372,9 +372,9 @@ describe("a policy that is refused as a whole", () => {
     "a policy and a preset": [() => ["--policy", policy(EXAMPLE), "--preset", "dev-safe"], "cannot be combined"],
     "an unknown mode": [() => ["--preset", "pii-only", "--mode", "off"], 'Unknown mode "off"'],
     "a repeated option": [() => ["--preset", "pii-only", "--mode", "enforce", "--mode", "observe"], "--mode is given more than once"],
-    "an option without a value": [() => ["--policy"], "argument missing"],
-    "an unknown option": [() => ["--preset", "pii-only", "--polcy", "x"], "Unknown option '--polcy'"],
-    "an argument without --": [() => ["--preset", "pii-only", "node"], "Unexpected argument 'node'"],
+    "an option without a value": [() => ["--policy"], "--policy has no value"],
+    "an unknown option": [() => ["--preset", "pii-only", "--polcy", "x"], 'Unknown option "--polcy"'],
+    "an argument without --": [() => ["--preset", "pii-only", "node"], 'Unexpected "node"'],
   };
   const results = launchAll(Object.fromEntries(Object.entries(cases).map(([name, [options]]) => [name, options])));
 
@@ -430,7 +430,7 @@ describe("defaults.action", () => {
       id,
       error: {
         code: -31001,
-        message: `Blocked by mcp-breakwater: no rule allows this ${target}.`,
+        message: `Blocked by mcp-breakwater: no rule allows this ${target}. Fix: ask the user to add a rule for this ${target} to the policy.`,
         data: { rule_id: "default", reason: "no_matching_rule" },
       },
     });

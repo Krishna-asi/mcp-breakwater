@@ -57,6 +57,7 @@ const log = (text: string) => {
   for (const line of text.split("\n")) process.stderr.write(`[mcp-breakwater] ${line}\n`);
 };
 
+const COMMANDS = ["init", "wrap", "doctor", "approve", "audit"];
 const PROXY_OPTIONS = {
   policy: { type: "string" },
   preset: { type: "string" },
@@ -92,13 +93,40 @@ function readOptions<const T extends NonNullable<ParseArgsConfig["options"]>>(ar
   let parsed;
   try {
     parsed = parseArgs({ args, tokens: true, options, allowPositionals });
-  } catch (error) {
-    throw new StartupError(`${(error as Error).message}\nFix: run mcp-breakwater --help for the supported options.`);
+  } catch {
+    throw new StartupError(explainArgs(args, options));
   }
   const names = parsed.tokens.flatMap((token) => (token.kind === "option" ? [token.name] : []));
   const repeated = names.find((name, i) => names.indexOf(name) !== i);
   if (repeated) throw new StartupError(`--${repeated} is given more than once.\nFix: keep one.`);
   return { ...parsed.values, names: parsed.positionals };
+}
+
+/** Says what is wrong with arguments that parseArgs refuses. Its own messages explain its API, not this command. */
+function explainArgs(args: string[], options: NonNullable<ParseArgsConfig["options"]>): string {
+  const { tokens } = parseArgs({ args, tokens: true, options, strict: false, allowPositionals: true });
+  const known = Object.keys(options).map((name) => `--${name}`).join(", ");
+  for (const token of tokens) {
+    if (token.kind === "positional") {
+      const fix = "mode" in options ? "put -- before the server's command, and quotes around a value with spaces" : `remove it, or use one of ${known}`;
+      return problem(`Unexpected "${token.value}"`, fix);
+    }
+    if (token.kind !== "option") continue;
+    const option = Object.hasOwn(options, token.name) ? options[token.name] : undefined;
+    if (!option) return problem(`Unknown option "${token.rawName}"`, `use one of ${known}`);
+    const isText = option.type === "string";
+    if (isText && (token.value === undefined || (!token.inlineValue && token.value.startsWith("-")))) {
+      return problem(`${token.rawName} has no value`, `add one after it, as in ${token.rawName} <value>`);
+    }
+    if (!isText && token.value !== undefined) return problem(`${token.rawName} takes no value`, `write only ${token.rawName}`);
+  }
+  return problem("The options could not be read", "run mcp-breakwater --help");
+}
+
+/** For a mistake of the user, its message has a fix. Anything else is a bug. */
+function explainError(error: unknown): string {
+  if (error instanceof StartupError) return error.message;
+  return problem(`Unexpected error: ${(error as Error).stack}`, "report it at https://github.com/Krishna-asi/mcp-breakwater/issues");
 }
 
 function readPolicy(file: string | undefined, preset: string | undefined, modeName: string | undefined): Policy {
@@ -148,7 +176,7 @@ async function setUp(command: "init" | "wrap" | "doctor", args: string[]): Promi
     if (command === "wrap") return await wrap(options, tell);
     return await doctor(options, (text) => void stdout.write(`${text}\n`));
   } catch (error) {
-    log(error instanceof StartupError ? error.message : String((error as Error).stack));
+    log(explainError(error));
     return error instanceof StartupError ? 2 : 1;
   }
 }
@@ -180,7 +208,7 @@ async function audit(args: string[]): Promise<number> {
       return 1;
     }
   } catch (error) {
-    log(error instanceof StartupError ? error.message : String((error as Error).stack));
+    log(explainError(error));
     return 2;
   }
 }
@@ -194,6 +222,12 @@ async function main(argv: string[]): Promise<number> {
     return 0;
   }
   const separator = argv.indexOf("--");
+  const first = argv[0];
+  if (first !== undefined && separator !== 0 && !first.startsWith("-")) {
+    const fix = `use one of ${COMMANDS.join(", ")}. To run a server, put -- before its command`;
+    log(problem(`Unknown command "${first}"`, fix));
+    return 2;
+  }
   const [command, ...args] = separator === -1 ? [] : argv.slice(separator + 1);
 
   let policy: Policy;
@@ -210,14 +244,14 @@ async function main(argv: string[]): Promise<number> {
     }
     if (command === undefined) {
       throw new StartupError(
-        "No server command given.\nFix: add it after --, for example: mcp-breakwater --preset dev-safe -- node server.js",
+        problem("No server command given", "add it after --, for example: mcp-breakwater --preset dev-safe -- node server.js"),
       );
     }
     policy = readPolicy(options.policy, options.preset, options.mode);
     auditLog = new AuditLog(policy, log);
   } catch (error) {
     // Whatever went wrong, the server must not start without a valid policy.
-    log(error instanceof StartupError ? error.message : String((error as Error).stack));
+    log(explainError(error));
     return 2;
   }
 
@@ -228,8 +262,16 @@ async function main(argv: string[]): Promise<number> {
   try {
     return await runProxy({ command, args, policy, audit: auditLog, stdin: process.stdin, stdout, log });
   } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code ?? "unknown error";
-    log(`Could not start "${command}" (${code}).\nFix: check that the command exists and is on PATH.`);
+    const { code, syscall } = error as NodeJS.ErrnoException;
+    if (!syscall?.startsWith("spawn")) {
+      log(explainError(error));
+      return 1;
+    }
+    const fix =
+      code === "EACCES"
+        ? "make the file executable, or start it with its program, such as node server.js"
+        : "check the spelling, or use the full path. Desktop apps may not see the PATH of your terminal";
+    log(problem(`Could not start "${command}" (${code ?? "unknown error"})`, fix));
     return 1;
   }
 }

@@ -364,7 +364,7 @@ Each approval covers one call. Under MCP 2026-07-28, a tool that asks for more i
 | `-32603` | A response could not be checked for PII and secrets, so it was withheld |
 
 ```json
-{"jsonrpc":"2.0","id":7,"error":{"code":-31001,"message":"Blocked by mcp-breakwater rule 'db-readonly-ast': DELETE is not allowed, only SELECT.","data":{"rule_id":"db-readonly-ast","reason":"sql_not_read_only"}}}
+{"jsonrpc":"2.0","id":7,"error":{"code":-31001,"message":"Blocked by mcp-breakwater rule 'db-readonly-ast': sql: DELETE is not allowed, only SELECT. Fix: send one SELECT statement, or ask the user to make the change.","data":{"rule_id":"db-readonly-ast","reason":"sql_not_read_only"}}}
 ```
 
 | `reason` | Meaning |
@@ -380,7 +380,9 @@ Each approval covers one call. Under MCP 2026-07-28, a tool that asks for more i
 | `audit_unavailable` | The audit log cannot be written |
 | `approval_unavailable` | With `-31002`: the call could not be held |
 
-Messages name the rule and reason and never repeat argument values. MCP clients may, but do not have to, show protocol errors to the model.
+Each message is one line that names the rule, the argument, the reason and a fix. It never repeats argument values, and names arguments as the policy does, not as the call does. The model reads it, so the fix is something that the model can do, or says to ask the user. It never tells the model to change the policy.
+
+Messages that are not valid JSON-RPC get the standard codes, such as `-32700`, also with a reason and a fix. MCP clients may, but do not have to, show protocol errors to the model.
 
 ## 9. Audit log
 
@@ -488,6 +490,8 @@ Restart Claude Code to use the change.
 - `init` and `wrap` write to stderr, and `doctor` writes its report to stdout.
 - `doctor` exits with 0 if there are only warnings, such as a server that is not protected.
 - `audit` prints every line unless filtered. `--blocked` and `--redacted` together show both kinds, and `--blocked` includes what observe mode would have stopped. `--policy` finds the log of a policy that sets `audit_log`. Damaged lines are skipped and counted on stderr.
+- If the server stops by itself with an error, the proxy says so on stderr, because clients only show that the connection closed.
+- Before Node 20, the CLI stops with exit code 2 and says which version it needs. `npx` only warns.
 - Each error states the field, the reason and a one-line fix:
 
 ```

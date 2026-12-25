@@ -1,5 +1,5 @@
 // Decides what happens to a client message. Everything here fails closed.
-import { type Arguments, type Failure, isFailure, holdsJson, readArguments, readTexts } from "../guards/args.js";
+import { type Arguments, type Failure, isFailure, holdsJson, checkTexts, readArguments } from "../guards/args.js";
 import { withTimeLimit } from "../guards/limit.js";
 import { matchesGlob, matchesWildcard } from "../guards/match.js";
 import { checkFileUri, checkPath } from "../guards/path.js";
@@ -39,7 +39,7 @@ export function decide(policy: Policy, { method, params }: JsonObject): Decision
         if (isFailure(match)) return deny(rule.id, match);
         const failure = checkConstraints(rule, request, policy.protected_paths);
         if (failure) return deny(rule.id, failure);
-        if (rule.action === "deny") return deny(rule.id, { reason: "denied_by_rule", message: `it denies this ${target}.` });
+        if (rule.action === "deny") return deny(rule.id, { reason: "denied_by_rule", message: `it denies this ${target}.`, fix: "do not try again. Only the user can change this rule" });
         if (rule.action === "require_approval") {
           if (decision?.action !== "require_approval") decision = { action: rule.action, rule_id: rule.id };
         } else if (!match.partial) {
@@ -49,21 +49,23 @@ export function decide(policy: Policy, { method, params }: JsonObject): Decision
       return decision ?? byDefault(policy, target);
     });
   } catch {
-    return deny(current, { reason: "check_failed", message: "the check failed or took too long." });
+    return deny(current, { reason: "check_failed", message: "the check failed or took too long.", fix: "send something shorter or simpler" });
   }
 }
 
-function deny(id: string, { reason, message }: Failure): Decision {
-  return { action: "deny", rule_id: id, reason, message: explainBlock(id, message) };
+function deny(id: string, { reason, message, fix, field }: Failure): Decision {
+  return { action: "deny", rule_id: id, reason, message: explainBlock(id, message, fix, field) };
 }
 
-export function explainBlock(id: string, message: string): string {
-  return `Blocked by ${id === "default" ? "mcp-breakwater" : `mcp-breakwater rule '${id}'`}: ${message}`;
+/** On one line, because clients show it in different ways. */
+export function explainBlock(id: string, message: string, fix: string, field?: string): string {
+  const source = id === "default" ? "mcp-breakwater" : `mcp-breakwater rule '${id}'`;
+  return `Blocked by ${source}: ${field === undefined ? "" : `${field}: `}${message} Fix: ${fix}.`;
 }
 
 function byDefault({ defaults: { action } }: Policy, target: string): Decision {
   if (action !== "deny") return { action, rule_id: "default" };
-  return deny("default", { reason: "no_matching_rule", message: `no rule allows this ${target}.` });
+  return deny("default", { reason: "no_matching_rule", message: `no rule allows this ${target}.`, fix: `ask the user to add a rule for this ${target} to the policy` });
 }
 
 // --- Reading the message ---
@@ -81,22 +83,22 @@ interface Uri {
   forms: string[];
 }
 
-const invalid = (message: string): Failure => ({ reason: "invalid_request", message });
+const invalid = (field: string, message: string, fix: string): Failure => ({ reason: "invalid_request", field, message, fix });
 
 /** A server might ignore these characters in a name, and a rule that denies the name would not match. */
 const isClean = (value: unknown): value is string =>
   typeof value === "string" && !/^\s|\s$|[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(value);
 
 function readCall(params: unknown): Call | Failure {
-  if (!isObject(params) || !isClean(params["name"])) return invalid("the call has no valid tool name.");
+  if (!isObject(params) || !isClean(params["name"])) return invalid("name", "it is not a valid tool name.", "send it as text, without spaces at its ends or invisible characters");
   const json = params["arguments"] ?? {};
-  if (!isObject(json)) return invalid("the call's arguments are not an object.");
+  if (!isObject(json)) return invalid("arguments", "it is not an object.", "send an object, such as {}");
   return { name: foldCase(params["name"]), args: readArguments(json), json };
 }
 
 function readUri(params: unknown): Uri | Failure {
   const uri = isObject(params) ? params["uri"] : undefined;
-  if (!isClean(uri) || /\s/.test(uri)) return invalid("the request has no valid URI.");
+  if (!isClean(uri) || /\s/.test(uri)) return invalid("uri", "it is not a valid URI.", "send it as text, without spaces or invisible characters");
   const forms = [uri, ...(URL.canParse(uri) ? [new URL(uri).href] : [])];
   return { uri, forms: [...new Set(forms.map(foldCase))] };
 }
@@ -117,7 +119,12 @@ function matchCall({ match: { tools = [], args = {} } }: Rule, call: Call): Matc
     const value = call.args.get(foldCase(name)) ?? undefined;
     if (value === undefined) return undefined;
     if (!["string", "number", "boolean"].includes(typeof value) || (typeof value === "string" && holdsJson(value))) {
-      return { reason: "invalid_argument", message: "an argument in its match.args is not text, a number, true or false." };
+      return {
+        reason: "invalid_argument",
+        field: name,
+        message: "it is not text, a number, true or false.",
+        fix: "send a single plain value, without JSON inside",
+      };
     }
     if (!regex.test(String(value))) return undefined;
   }
@@ -129,22 +136,16 @@ function matchCall({ match: { tools = [], args = {} } }: Rule, call: Call): Matc
 function checkConstraints({ constraints }: Rule, request: Call | Uri, protectedPaths: string[]): Failure | undefined {
   if (!constraints) return undefined;
   const { sql_readonly_ast: sql, path_jail: jail, url_allowlist: urls, block_secrets } = constraints;
-  if ("uri" in request) return jail && checkFileUri(request.uri, jail, protectedPaths);
+  if ("uri" in request) {
+    const failure = jail && checkFileUri(request.uri, jail, protectedPaths);
+    return failure && { ...failure, field: "uri" };
+  }
 
   const { args, json } = request;
-  const check = (fields: string[], checkText: (text: string) => Failure | undefined): Failure | undefined => {
-    const texts = readTexts(args, fields);
-    if (isFailure(texts)) return texts;
-    for (const text of texts) {
-      const failure = checkText(text);
-      if (failure) return failure;
-    }
-    return undefined;
-  };
   return (
-    (sql && check(sql.arg_field, (text) => checkSql(text, sql))) ??
-    (jail && check(jail.arg_field ?? [], (text) => checkPath(text, jail, protectedPaths))) ??
-    (urls && check(urls.arg_field, (text) => checkUrl(text, urls))) ??
+    (sql && checkTexts(args, sql.arg_field, (text) => checkSql(text, sql))) ??
+    (jail && checkTexts(args, jail.arg_field ?? [], (text) => checkPath(text, jail, protectedPaths))) ??
+    (urls && checkTexts(args, urls.arg_field, (text) => checkUrl(text, urls))) ??
     (block_secrets ? checkSecrets(json) : undefined)
   );
 }

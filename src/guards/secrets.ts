@@ -10,5 +10,9 @@ export function checkSecrets(args: JsonObject): Failure | undefined {
   // The outer object keeps the masker from taking an argument such as "id" for a field of the protocol.
   const json = JSON.stringify({ args });
   if (mask(json) === json) return undefined;
-  return { reason: "secret_in_arguments", message: "an argument contains a secret, such as an API key or a private key." };
+  return {
+    reason: "secret_in_arguments",
+    message: "the arguments contain a secret, such as an API key or a private key.",
+    fix: "leave it out. The server should read it from its own settings",
+  };
 }

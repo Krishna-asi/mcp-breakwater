@@ -214,7 +214,7 @@ egress_redaction:
 
 ## When something is blocked
 
-The model gets an error that names the rule. The same message goes to stderr, which most clients keep in their MCP logs.
+The model gets an error that names the rule, the argument, the reason and what to do about it. The same message goes to stderr, which most clients keep in their MCP logs.
 
 | Code | Meaning | What to do |
 |---|---|---|

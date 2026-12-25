@@ -31,7 +31,7 @@ describe("SQL that only reads", () => {
   it("has to pass for every listed dialect", () => {
     const sql = "SELECT 1 FROM t WHERE a ILIKE 'x'";
     expect(check(sql, "postgresql")).toBeUndefined();
-    expect(check(sql, "postgresql", "sqlite")).toEqual({ reason: "sql_not_parsed", message: "the SQL could not be parsed as sqlite." });
+    expect(check(sql, "postgresql", "sqlite")).toMatchObject({ reason: "sql_not_parsed", message: "the SQL could not be parsed as sqlite." });
   });
 });
 

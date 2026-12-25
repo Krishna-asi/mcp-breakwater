@@ -129,7 +129,7 @@ describe("a message that cannot be masked", () => {
     - id: fails
       regex: '^(?:(x)|(y)|(a)|(b)|(c)|(d))+z'
 `);
-  const reason = "a message from the server could not be checked for sensitive data, so it was withheld";
+  const reason = "a message from the server could not be checked for sensitive data, so it was withheld. Fix: ask for less data at once. If that does not help, ask the user to simplify custom_patterns in the policy.";
   const error = (id: string) => `{"jsonrpc":"2.0","id":${id},"error":{"code":-32603,"message":"mcp-breakwater: ${reason}"}}`;
 
   it("is never forwarded: the side that waits for an answer gets an error", async () => {

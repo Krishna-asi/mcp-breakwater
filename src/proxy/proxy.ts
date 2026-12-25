@@ -16,6 +16,7 @@ import {
   isObject,
   isRequestId,
   type JsonObject,
+  type RequestId,
   NOT_APPROVED,
   POLICY_DENIED,
   rawField,
@@ -55,19 +56,22 @@ interface Pending extends AuditEntry {
 const AUDIT_FAILED: Denial = {
   rule_id: "default",
   reason: "audit_unavailable",
-  message: explainBlock("default", "the audit log cannot be written."),
+  message: explainBlock("default", "the audit log cannot be written.", "ask the user to look at the messages of mcp-breakwater, which name the file"),
 };
 
-const NOT_APPROVED_BECAUSE: Record<Exclude<Outcome, "approved" | "cancelled">, string> = {
-  rejected: "the user rejected this call.",
-  timeout: 'nobody approved this call in time. The user can run "mcp-breakwater approve" in a terminal before the next try.',
-  unavailable: "this call needs approval, and it could not be asked for.",
+const NOT_APPROVED_BECAUSE: Record<Exclude<Outcome, "approved" | "cancelled">, [reason: string, fix: string]> = {
+  rejected: ["the user rejected this call.", "do not try again. Ask the user what to do instead"],
+  timeout: ["nobody approved this call in time.", 'ask the user to run "mcp-breakwater approve" in a terminal, then try again'],
+  unavailable: [
+    "this call needs approval, and it could not be asked for.",
+    "try again when no other calls wait. If that does not help, ask the user to check that ~/.mcp-breakwater can be written",
+  ],
 };
 
 const notApproved = (rule_id: string, outcome: keyof typeof NOT_APPROVED_BECAUSE): Denial => ({
   rule_id,
   reason: `approval_${outcome}`,
-  message: explainBlock(rule_id, NOT_APPROVED_BECAUSE[outcome]),
+  message: explainBlock(rule_id, ...NOT_APPROVED_BECAUSE[outcome]),
 });
 
 const NEWLINE = Buffer.from("\n");
@@ -136,17 +140,12 @@ export async function runProxy(options: ProxyOptions): Promise<number> {
     const began = performance.now();
     const check = checkClientLine(line);
     const entry = describe(check.message, check.text);
-    const reject = (reason: string) => {
-      log(`Rejected a client message: ${reason}.`);
+    const reject = async (reason: string, fix: string, id: RequestId | null, code: number, reply = true) => {
+      log(`Rejected a client message: ${reason}. Fix: ${fix}.`);
       audit.write({ ...entry, action: "deny", latency_ms: performance.now() - began });
+      if (reply) await writeLine(stdout, errorReply(id, code, `mcp-breakwater: ${reason}. Fix: ${fix}.`));
     };
-    if (!check.ok) {
-      reject(check.reason);
-      if (check.reply) {
-        await writeLine(stdout, errorReply(check.id, check.code, `mcp-breakwater: ${check.reason}`));
-      }
-      return;
-    }
+    if (!check.ok) return reject(check.reason, check.fix, check.id, check.code, check.reply);
     const { message } = check;
     const { id, method, params } = message;
     if (method === "notifications/cancelled" && isObject(params)) {
@@ -157,8 +156,7 @@ export async function runProxy(options: ProxyOptions): Promise<number> {
       record(key);
     }
     if (isRequestId(id) && gate.has(toKey(id))) {
-      reject("its id belongs to a call that waits for approval");
-      return writeLine(stdout, errorReply(id, INVALID_REQUEST, "mcp-breakwater: this id is already in use"));
+      return reject("its id belongs to a call that waits for approval", "use a new id for each request", id, INVALID_REQUEST);
     }
     const decision = entry.isCall && isEnforced && audit.failing ? { action: "deny" as const, ...AUDIT_FAILED } : decide(policy, message);
     entry.latency_ms = performance.now() - began;
@@ -225,7 +223,10 @@ export async function runProxy(options: ProxyOptions): Promise<number> {
   const fromServer = async (line: Buffer) => {
     const began = performance.now();
     const check = checkServerLine(line);
-    if (!check.ok) return log(`Dropped ${line.length} bytes from the server's stdout: ${check.reason}.`);
+    if (!check.ok) {
+      const fix = "make the server write its logs to stderr. Its stdout is only for MCP messages";
+      return log(`Dropped ${line.length} bytes from the server's stdout: ${check.reason}. Fix: ${fix}.`);
+    }
     const { message, text } = check;
     let masked: Masked | undefined;
     try {
@@ -252,7 +253,8 @@ export async function runProxy(options: ProxyOptions): Promise<number> {
     log("Withheld a server message: it could not be checked for sensitive data.");
     if (!isRequestId(id)) return;
     const reason = "a message from the server could not be checked for sensitive data, so it was withheld";
-    const error = errorReply(id, INTERNAL_ERROR, `mcp-breakwater: ${reason}`);
+    const fix = "ask for less data at once. If that does not help, ask the user to simplify custom_patterns in the policy";
+    const error = errorReply(id, INTERNAL_ERROR, `mcp-breakwater: ${reason}. Fix: ${fix}.`);
     if ("result" in message || "error" in message) return writeLine(stdout, error);
     // The server's own request. Waiting here could block both sides: it may read this only after we read its output.
     void writeLine(child.stdin, error);
@@ -263,9 +265,9 @@ export async function runProxy(options: ProxyOptions): Promise<number> {
       await forEachLine(source, policy.defaults.max_message_bytes, handle);
     } catch (error) {
       if (error instanceof MessageTooLargeError) {
-        fail(`Stopping: a ${name} ${error.message}.`);
+        fail(`Stopping: a ${name} ${error.message}. Fix: ask for less data at once, or raise defaults.max_message_bytes in the policy.`);
       } else if (!stopping && child.exitCode === null) {
-        fail(`Stopping: reading from the ${name} failed.`);
+        fail(`Stopping: reading from the ${name} failed. Fix: restart the client.`);
       }
     }
   };
@@ -284,6 +286,10 @@ export async function runProxy(options: ProxyOptions): Promise<number> {
       new Promise((resolve) => timers.push(setTimeout(resolve, DRAIN_MS))),
     ]);
     if (killing) killTree(child, "SIGKILL");
+    // Clients only show that the connection closed.
+    if (!stopping && !failed && exitCode !== 0) {
+      log(`The server stopped with exit code ${exitCode}. Fix: run its command without mcp-breakwater to see why.`);
+    }
     return failed ? 1 : exitCode;
   } finally {
     gate.close();
