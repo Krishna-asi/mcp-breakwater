@@ -26,18 +26,18 @@ Current phase: **Phase 4.** All milestones are done. The package is not released
 
 ## Tests
 
-| Suite | Now on Windows 11, Node 25.2.1 | `da42a0e` in CI, Node 20 and 22 |
+| Suite | Now on Windows 11, Node 25.2.1 | `41f1385` in CI, Node 20 and 22 |
 |---|---|---|
-| Unit | 867 passed | Ubuntu and macOS: 842 passed, 25 skipped. Windows: 867 passed |
-| Integration (real child processes) | 306 passed, 10 skipped | Ubuntu and macOS: 302 passed, 4 skipped. Windows: 296 passed, 10 skipped |
+| Unit | 867 passed | Ubuntu: 842 passed, 25 skipped. Windows: 867 passed. macOS: not run |
+| Integration (real child processes) | 306 passed, 10 skipped | Ubuntu: 302 passed, 14 skipped. Windows: 306 passed, 10 skipped. macOS: not run |
 
-[Last CI run](https://github.com/Krishna-asi/mcp-breakwater/actions/runs/51901838426), on `da42a0e` (after M16): all six jobs passed.
+[Last CI run](https://github.com/Krishna-asi/mcp-breakwater/actions/runs/51910455637), on `41f1385`: Ubuntu and Windows passed. The two macOS jobs never started, in three attempts, because GitHub had no free macOS machine, so the run shows as failed. macOS last passed on [`319399d`](https://github.com/Krishna-asi/mcp-breakwater/actions/runs/51908809286), before `6b72571` (the Windows program lookup) and `1079861` (test timing). Those two are not tested on macOS yet.
 
 [The first CI run of M5](https://github.com/Krishna-asi/mcp-breakwater/actions/runs/51850821858), on `e1f3fc8`, passed on Ubuntu and macOS and failed on Windows. It found a real bug: the proxy crashed if `approve` asked about a call at the moment it was decided. This is fixed and has its own test.
 
 M11 looked for flaky tests. On Windows, all tests ran four times in a row without a failure, and before the fix below four times as well. With two full runs at the same time, up to 6 tests failed. That showed a real bug: the `taskkill` that ends a slow server ran in the project folder and could keep it in use after the proxy had ended. It was also looked up in that folder first, so a project could supply its own. Both are fixed and tested. Two tests of `init` also took longer than 15 s then, which was only the load.
 
-The 10 tests skipped on Windows cover SIGTERM, SIGINT and SIGHUP, which it does not have, file permissions and links, a server file that is not executable, and the questions of `approve` and `wrap` in a real terminal. `approve` and `init` were tried by hand on Windows, in a pseudo-terminal. Ubuntu and macOS skip 25 unit tests about Windows drives and file names, and two integration tests: one about Windows short names, and one about where Windows keeps the settings of Claude Desktop.
+The 10 tests skipped on Windows cover SIGTERM, SIGINT and SIGHUP, which it does not have, file permissions and links, a server file that is not executable, and the questions of `approve` and `wrap` in a real terminal. `approve` and `init` were tried by hand on Windows, in a pseudo-terminal. Ubuntu and macOS skip 25 unit tests about Windows drives and file names, and 14 integration tests: ten about how Windows looks up programs, two about ending a slow server on Windows, one about Windows short names, and one about where Windows keeps the settings of Claude Desktop.
 
 To test the tests, the code was changed in one place at a time, for example by removing a check. In M2, the tests noticed 63 of 64 changes, and the last one now has its own tests. In M3, they noticed 211 of 213, and the others make no difference for realistic input. In M4, the unit tests noticed 57 of 61. One of the others has its own test since. The rest are second checks of something that is denied anyway, at least on Windows. In M5, they noticed 13 of 14. With the last one, held calls are still denied when the client leaves, only a little later. In M6, they noticed 16 of 17. The last one only saves memory. In M7, they noticed 17 of 19, and the other two now have tests. An intermittent failure also showed that `doctor` could call a good setup broken, in 3 of 190 runs. Its test secrets are now the same every time. In M8, they noticed all 5 changes to the faster masking code, which is also compared with the regex that it replaced on 50,000 texts.
 
@@ -122,7 +122,7 @@ Loading the SQL parsers adds about 40 ms at startup, and the first SQL call take
 | **From nothing to protected** | **13.5 s** |
 | The config in SPEC.md section 3, to the first blocked call | 7.0 s |
 
-mcp-breakwater itself comes from a registry on the same computer, because it is not on npm yet. No setup step had to be cut. In CI, from nothing to protected took 4 s on macOS, 6 to 11 s on Ubuntu, and 10 to 18 s on Windows. Windows took 35 to 53 s until the check moved from the runner's slow `C:` drive to `D:`. Most of the time is npm downloading the example server, which takes 8 to 11 s there without mcp-breakwater.
+mcp-breakwater itself comes from a registry on the same computer, because it is not on npm yet. No setup step had to be cut. In CI, from nothing to protected took 4 s on macOS, 6 to 11 s on Ubuntu, and 9 to 18 s on Windows. Windows took 35 to 53 s until the check moved from the runner's slow `C:` drive to `D:`. Most of the time is npm downloading the example server, which takes 8 to 11 s there without mcp-breakwater.
 
 ## Open issues
 
