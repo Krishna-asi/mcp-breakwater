@@ -240,7 +240,7 @@ Then write `node /path/to/mcp-breakwater/dist/cli.js` wherever this page says `n
 
 Servers in `~/.claude.json` are not changed unless you close Claude Code and add `--config ~/.claude.json`.
 
-If you edit a config by hand, use full paths. On Windows, write them with `/`, as in `C:/code/project`. A server file in the current folder needs `./` before its name. Wrap each server separately.
+If you edit a config by hand, use full paths. On Windows, write them with `/`, as in `C:/code/project`. Wrap each server separately.
 
 ### Update
 
