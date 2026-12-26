@@ -219,7 +219,7 @@ rules:
 | Preset | Unmatched tools | Purpose |
 |---|---|---|
 | `strict-readonly` | deny | Allows tools named like `get*`, `list*` or `search*`, unless the name also says it writes. SQL is read-only, common file tools can only read inside the project folder, and resources are denied |
-| `dev-safe` | allow | Blocks SQL writes, keeps common file tools inside the project folder and away from secret files, and requires approval for tools named like `delete_*`. Used by `init` |
+| `dev-safe` | allow | Blocks SQL writes, keeps common file tools inside the project folder and away from secret files, and requires approval for tools named like `delete_*`, and for `write_pdf`, which can name more files where no rule sees them. Used by `init` |
 | `pii-only` | allow | Masks responses only |
 
 All three mask with every detector. Presets match common tool and argument names. A server with unusual names needs its own rules.
@@ -421,7 +421,7 @@ Raw arguments, response content and matched values are never written.
 |---|---|---|
 | Model sees PII or secrets in a tool response | **Enforced** for listed detectors | Misses the formats listed at the end of section 6, encoded or encrypted values, images, binary blobs, and secrets split across values |
 | SQL writes through a query tool | **Enforced** when the SQL argument is configured | User-defined functions with side effects; use a read-only role too |
-| Reading files outside the workspace | **Enforced** for configured path arguments | A symlink swapped between check and use; servers that resolve relative paths against another folder; hard links; paths hidden inside other arguments, such as shell commands |
+| Reading files outside the workspace | **Enforced** for configured path arguments | A symlink swapped between check and use; servers that resolve relative paths against another folder; hard links; paths hidden inside other arguments, such as shell commands; a search through file contents, which can return lines from secret files inside the workspace |
 | Reading files through `resources/read` | **Enforced** by URI rules and the path jail | Custom URI schemes that map to files can only be allowed or denied by pattern |
 | Sending data to unapproved domains | **Enforced** for configured URL arguments | Redirects, DNS changes, and data sent to an allowed domain |
 | Destructive calls without a human | **Enforced** by the approval gate | See the next row |

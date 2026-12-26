@@ -282,3 +282,20 @@ describe("other rules", () => {
     expect(received()).toHaveLength(1);
   });
 });
+
+it("dev-safe keeps Desktop Commander's file tools in the project", async () => {
+  const { call, received, project, outside } = start(["--preset", "dev-safe"]);
+  for (const [name, args] of [
+    ["edit_block", { file_path: join(outside, "outside.txt"), old_string: "TOP", new_string: "x" }],
+    ["edit_block", { file_path: ".env", old_string: "TOP", new_string: "x" }],
+    ["write_pdf", { path: "a.pdf", outputPath: join(outside, "b.pdf"), content: "x" }],
+    ["start_search", { path: outside, pattern: "TOP", searchType: "content" }],
+  ] as const) {
+    expect(await call(name, args), name).toMatchObject(denial("dev-safe/files", "path_not_allowed"));
+  }
+  expect(received()).toEqual([]);
+
+  const inside = { file_path: join(project, "notes.txt"), old_string: "safe", new_string: "x" };
+  expect(text(await call("edit_block", inside))).toEqual({ ran: inside });
+  expect(received()).toHaveLength(1);
+});

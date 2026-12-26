@@ -28,8 +28,8 @@ Current phase: **Phase 4.** All milestones are done. The package is not released
 
 | Suite | Now on Windows 11, Node 25.2.1 | M16 in CI, Node 20 and 22 |
 |---|---|---|
-| Unit | 834 passed | Ubuntu and macOS: 796 passed, 25 skipped. Windows: 821 passed |
-| Integration (real child processes) | 295 passed, 10 skipped | Ubuntu and macOS: 295 passed, 4 skipped. Windows: 289 passed, 10 skipped |
+| Unit | 849 passed | Ubuntu and macOS: 796 passed, 25 skipped. Windows: 821 passed |
+| Integration (real child processes) | 296 passed, 10 skipped | Ubuntu and macOS: 295 passed, 4 skipped. Windows: 289 passed, 10 skipped |
 
 [Last CI run](https://github.com/Krishna-asi/mcp-breakwater/actions/runs/51880119856), on `1ef6a9e` (M16): all six jobs passed.
 
@@ -41,7 +41,7 @@ The 10 tests skipped on Windows cover SIGTERM, SIGINT and SIGHUP, which it does 
 
 To test the tests, the code was changed in one place at a time, for example by removing a check. In M2, the tests noticed 63 of 64 changes, and the last one now has its own tests. In M3, they noticed 211 of 213, and the others make no difference for realistic input. In M4, the unit tests noticed 57 of 61. One of the others has its own test since. The rest are second checks of something that is denied anyway, at least on Windows. In M5, they noticed 13 of 14. With the last one, held calls are still denied when the client leaves, only a little later. In M6, they noticed 16 of 17. The last one only saves memory. In M7, they noticed 17 of 19, and the other two now have tests. An intermittent failure also showed that `doctor` could call a good setup broken, in 3 of 190 runs. Its test secrets are now the same every time. In M8, they noticed all 5 changes to the faster masking code, which is also compared with the regex that it replaced on 50,000 texts.
 
-After M16, `wrap` learned to update servers that use an older version, and `doctor` to warn about them. Before that, a security patch would not have reached anyone who ran `init`.
+After M16, `wrap` learned to update servers that use an older version, and `doctor` to warn about them. Before that, a security patch would not have reached anyone who ran `init`. `dev-safe` now also covers `edit_block`, `write_pdf` and `start_search` of Desktop Commander. Their arguments come from the code of that server, which was not run.
 
 M16 added [PLAYBOOK.md](PLAYBOOK.md), a form for bug reports, and two scripts: `npm run replay` repeats a reported call, and `npm run scan` shows what would be masked in a folder. The release checklist was followed in a fresh clone with a practice version, up to publishing: all tests, the fresh install in 12.8 s, and the contents of the package. Publishing, tagging and taking back a bad release were not tried.
 
@@ -126,7 +126,7 @@ mcp-breakwater itself comes from a registry on the same computer, because it is 
 
 ## Open issues
 
-- **`dev-safe` misses three tools of Desktop Commander:** `edit_block`, `write_pdf` and `start_search` can reach files outside the project, because the preset does not list their names. Tried with the rule engine. That server can also run any command, so the path check alone cannot contain it. Proposal: add the three names.
+- **A search in file contents can show lines of secret files in the project.** `start_search` of Desktop Commander gets only a folder, so the path check cannot exclude `.env` or `*.pem` inside it. Keys with a known format are still masked. That server can also run any command, so the path check cannot contain it anyway.
 - **The fresh install has little room on Windows in CI:** up to 48 of 60 seconds. If the check starts to fail there without a change, the cause may be only a slow machine.
 - **On Windows, a project can replace the server's command.** If a client starts the proxy in a project folder, a file there such as `npx.cmd` is run instead of the real `npx`, because Windows looks in the current folder first. Read in the code of `cross-spawn` and `which`, not tried. Proposal: look only on PATH, unless the command contains a slash. This needs a decision, because it could break configs that name a file in the project without its folder.
 - **A call that is still running when the proxy is killed is missing from the audit log.** Its line is written at the answer, because it counts the masked values. Writing a line before the call as well would close this gap, at the price of two lines per call.

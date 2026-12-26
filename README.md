@@ -180,7 +180,7 @@ Stripe and Linear run their servers remotely. mcp-breakwater needs a local comma
 |---|---|---|
 | The model sees personal data or keys | **Masked** | Only [known formats](SPEC.md#6-egress-redaction). Not names, street addresses, most passwords, images, or encoded values |
 | SQL that writes | **Blocked** | Functions of your own that write. Use a read-only database user too. Some harmless SQL is blocked as well |
-| Files outside the project, or with secrets | **Blocked** | Paths inside other arguments, such as shell commands |
+| Files outside the project, or with secrets | **Blocked** | Paths inside other arguments, such as shell commands. A search in file contents can show lines of secret files in the project |
 | Data sent to unknown sites | **Blocked** | Redirects, and data sent to a site on your list |
 | Destructive calls | **Held for you** | An agent that can run commands as you can also approve its own calls |
 | A malicious MCP server | Not prevented | It runs with your rights. This is not a sandbox |

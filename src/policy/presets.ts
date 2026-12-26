@@ -57,12 +57,16 @@ const FILE_WRITE_TOOLS = [
   "write_file",
   "append_file",
   "edit_file",
+  "edit_block",
+  "write_pdf",
   "create_directory",
   "move_file",
   "copy_file",
   "delete_file",
   "delete_directory",
 ];
+/** Can return lines from every file in its folder, also from secret ones, so strict-readonly does not allow it. */
+const FILE_SEARCH_TOOL = "start_search";
 
 const jail = {
   allowed_roots: ["./"],
@@ -84,7 +88,7 @@ const files = (tools: string[]): RuleInput => ({
   id: "files",
   match: { tools },
   constraints: {
-    path_jail: { arg_field: ["path", "paths", "file_path", "relative_path", "source", "destination"], ...jail },
+    path_jail: { arg_field: ["path", "paths", "file_path", "relative_path", "source", "destination", "outputPath"], ...jail },
   },
   action: "allow",
 });
@@ -143,7 +147,13 @@ export const PRESETS: Record<PresetName, PolicyFileInput & { rules: RuleInput[] 
     defaults: { action: "allow" },
     rules: [
       sql,
-      files([...FILE_READ_TOOLS, ...FILE_WRITE_TOOLS]),
+      files([...FILE_READ_TOOLS, ...FILE_WRITE_TOOLS, FILE_SEARCH_TOOL]),
+      {
+        // Its "content" and "options" can name files to put into the PDF, which path_jail does not see.
+        id: "hidden-paths",
+        match: { tools: ["write_pdf"] },
+        action: "require_approval",
+      },
       {
         id: "file-resources",
         match: { resources: ["file://**"] },

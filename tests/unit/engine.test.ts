@@ -141,3 +141,43 @@ it("denies when a check fails or takes too long", () => {
   expect(withTimeLimit(() => 5)).toBe(5);
   expect(() => withTimeLimit(() => { for (;;); }, 50)).toThrow(/timed out/);
 });
+
+describe("the presets and Desktop Commander's file tools", () => {
+  const act = (preset: "dev-safe" | "strict-readonly" | "pii-only", name: string, args: object) => {
+    const decision = decide(loadPreset(preset, dir), { method: "tools/call", params: { name, arguments: args } })!;
+    return [decision.action, decision.rule_id, ...("reason" in decision ? [decision.reason] : [])].join(" ");
+  };
+  const edit = { old_string: "a", new_string: "b" };
+
+  it("dev-safe lets them work in the project", () => {
+    expect(act("dev-safe", "edit_block", { file_path: join(dir, "a.txt"), ...edit })).toBe("allow dev-safe/files");
+    expect(act("dev-safe", "start_search", { path: dir, pattern: "TODO", searchType: "content" })).toBe("allow dev-safe/files");
+    // It can name more files inside "content" and "options", where no rule can check them.
+    expect(act("dev-safe", "write_pdf", { path: join(dir, "a.pdf"), content: "# Hi" })).toBe("require_approval dev-safe/hidden-paths");
+    // These name a search, not a path.
+    expect(act("dev-safe", "get_more_search_results", { sessionId: "1" })).toBe("allow default");
+  });
+
+  it.each([
+    ["edit_block", { file_path: "../a.txt", ...edit }],
+    ["edit_block", { file_path: "/etc/hosts", ...edit }],
+    ["edit_block", { FILE_PATH: "src/%2e%2e/%2e%2e/a.txt", ...edit }],
+    ["edit_block", { file_path: ".env", ...edit }],
+    ["EDIT_BLOCK", { file_path: "~/.ssh/config", ...edit }],
+    ["edit_block", edit],
+    ["start_search", { path: "/", pattern: "x" }],
+    ["start_search", { path: "src/../..", pattern: "x" }],
+    ["start_search", { path: ".ssh/x", pattern: "x" }],
+    ["start_search", { pattern: "x" }],
+    ["write_pdf", { path: "../a.pdf", content: "x" }],
+    ["write_pdf", { path: "a.pdf", content: "x", outputPath: "../b.pdf" }],
+    ["write_pdf", { path: "a.pdf", content: "x", outputpath: "/tmp/b.pdf" }],
+  ])("dev-safe denies %s %j", (name, args) => expect(act("dev-safe", name, args)).toMatch(/^deny dev-safe\/files /));
+
+  it("strict-readonly allows none of them, and pii-only all", () => {
+    for (const [name, args] of [["edit_block", { file_path: "a.txt" }], ["write_pdf", { path: "a.pdf" }], ["start_search", { path: "." }]] as const) {
+      expect(act("strict-readonly", name, args)).toMatch(/^deny /);
+      expect(act("pii-only", name, args)).toBe("allow default");
+    }
+  });
+});

@@ -107,7 +107,7 @@ describe("extends", () => {
 
   it("adds the file's rules to the preset's", () => {
     const text = `extends: dev-safe\n${rule("mine", "{ block_secrets: true }")}`;
-    expect(presetIds).toEqual(["dev-safe/sql", "dev-safe/files", "dev-safe/file-resources", "dev-safe/destructive"]);
+    expect(presetIds).toEqual(["dev-safe/sql", "dev-safe/files", "dev-safe/hidden-paths", "dev-safe/file-resources", "dev-safe/destructive"]);
     expect(ids(text)).toEqual([...presetIds, "mine"]);
   });
 
