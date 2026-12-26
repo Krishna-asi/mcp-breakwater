@@ -17,7 +17,8 @@ import spawn from "cross-spawn";
 const LIMIT_S = 60;
 const NPM = "https://registry.npmjs.org";
 const repo = dirname(dirname(fileURLToPath(import.meta.url)));
-const root = realpathSync(mkdtempSync(join(tmpdir(), "breakwater-install-")));
+// In GitHub Actions on Windows, the usual temp folder is on a drive that is several times slower.
+const root = realpathSync(mkdtempSync(join(process.env.RUNNER_TEMP || tmpdir(), "breakwater-install-")));
 const project = join(root, "my project");
 const registry = await startRegistry();
 const env = cleanEnv();
@@ -51,6 +52,11 @@ try {
     expect(await call("query", { sql: "DROP TABLE users" }), "Blocked by mcp-breakwater rule");
   });
   report("The config in SPEC.md, to the first blocked call", seconds(start), LIMIT_S);
+
+  // Most of the time above is npm's. If this is slow too, so is the computer or the network.
+  const alone = performance.now();
+  await use(server, (call) => call("read_text_file", { path: join(project, "customers.csv") }), { ...env, npm_config_cache: join(root, "npm-cache-2") });
+  report("For comparison: the first server without mcp-breakwater, with an empty npm cache", seconds(alone));
 } catch (error) {
   console.error(`\nFAILED: ${error.message}`);
   process.exitCode = 1;
@@ -74,9 +80,9 @@ function expect(text, part) {
 }
 
 /** Starts a server as a client would, and closes it after use. */
-async function use({ command, args }, act) {
+async function use({ command, args }, act, itsEnv = env) {
   const client = new Client({ name: "fresh-install", version: "1.0.0" });
-  const transport = new StdioClientTransport({ command, args, env, cwd: project, stderr: "pipe" });
+  const transport = new StdioClientTransport({ command, args, env: itsEnv, cwd: project, stderr: "pipe" });
   let stderr = "";
   transport.stderr.on("data", (chunk) => (stderr += chunk));
   try {

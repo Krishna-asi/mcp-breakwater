@@ -26,12 +26,12 @@ Current phase: **Phase 4.** All milestones are done. The package is not released
 
 ## Tests
 
-| Suite | Now on Windows 11, Node 25.2.1 | M16 in CI, Node 20 and 22 |
+| Suite | Now on Windows 11, Node 25.2.1 | `8c3b8a0` in CI, Node 20 and 22 |
 |---|---|---|
-| Unit | 867 passed | Ubuntu and macOS: 796 passed, 25 skipped. Windows: 821 passed |
-| Integration (real child processes) | 296 passed, 10 skipped | Ubuntu and macOS: 295 passed, 4 skipped. Windows: 289 passed, 10 skipped |
+| Unit | 867 passed | Ubuntu and macOS: 842 passed, 25 skipped. Windows: 867 passed |
+| Integration (real child processes) | 296 passed, 10 skipped | Ubuntu and macOS: 302 passed, 4 skipped. Windows: 296 passed, 10 skipped |
 
-[Last CI run](https://github.com/Krishna-asi/mcp-breakwater/actions/runs/51880119856), on `1ef6a9e` (M16): all six jobs passed.
+[Last CI run](https://github.com/Krishna-asi/mcp-breakwater/actions/runs/51881578852), on `8c3b8a0` (after M16): all six jobs passed.
 
 [The first CI run of M5](https://github.com/Krishna-asi/mcp-breakwater/actions/runs/51850821858), on `e1f3fc8`, passed on Ubuntu and macOS and failed on Windows. It found a real bug: the proxy crashed if `approve` asked about a call at the moment it was decided. This is fixed and has its own test.
 
@@ -122,12 +122,12 @@ Loading the SQL parsers adds about 40 ms at startup, and the first SQL call take
 | **From nothing to protected** | **13.5 s** |
 | The config in SPEC.md section 3, to the first blocked call | 7.0 s |
 
-mcp-breakwater itself comes from a registry on the same computer, because it is not on npm yet. No setup step had to be cut. In CI, from nothing to protected took 4 s on macOS, 6 to 11 s on Ubuntu, and 38 to 48 s on Windows.
+mcp-breakwater itself comes from a registry on the same computer, because it is not on npm yet. No setup step had to be cut. In CI, from nothing to protected took 4 s on macOS, 6 to 11 s on Ubuntu, and 35 to 53 s on Windows.
 
 ## Open issues
 
 - **A search in file contents can show lines of secret files in the project.** `start_search` of Desktop Commander gets only a folder, so the path check cannot exclude `.env` or `*.pem` inside it. Keys with a known format are still masked. That server can also run any command, so the path check cannot contain it anyway.
-- **The fresh install has little room on Windows in CI:** up to 48 of 60 seconds. If the check starts to fail there without a change, the cause may be only a slow machine.
+- **The fresh install had little room on Windows in CI:** up to 53 of 60 seconds. It ran on the runner's slow `C:` drive, and now runs in `RUNNER_TEMP` on `D:`. CI has not confirmed yet that this helps. On a laptop, `init` takes 9 s. About 5 s of that is npm downloading the example server, which takes as long without mcp-breakwater. The check now prints that time too.
 - **On Windows, a project can replace the server's command.** If a client starts the proxy in a project folder, a file there such as `npx.cmd` is run instead of the real `npx`, because Windows looks in the current folder first. Read in the code of `cross-spawn` and `which`, not tried. Proposal: look only on PATH, unless the command contains a slash. This needs a decision, because it could break configs that name a file in the project without its folder.
 - **A call that is still running when the proxy is killed is missing from the audit log.** Its line is written at the answer, because it counts the masked values. Writing a line before the call as well would close this gap, at the price of two lines per call.
 - **Some file paths are still masked by `high_entropy`:** relative ones with several random names, and any with a random name of 32 characters or more. The other side of the last fix: a key that contains `/` and stands directly in a full path, as in `/tmp/<key>`, is no longer masked if its parts are short.
