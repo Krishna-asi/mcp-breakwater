@@ -294,6 +294,40 @@ describe.each(Object.entries(EXAMPLES))("%s", (name, { tag, masks, tricks, keeps
   });
 });
 
+describe("high_entropy in file paths", () => {
+  const id = (seed: string, length = 30) => random(seed, length, "0123456789abcdefghijklmnopqrstuvwxyz_");
+  const [temp, run] = [id("mac temp"), random("run", 6)];
+
+  it.each([
+    // From a Mac in CI.
+    '{"file_path":"/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/breakwater-D3VGUs/my project/notes.txt"}',
+    `/var/folders/td/${temp}/T/breakwater-${run}/received`,
+    `/private/var/folders/td/${temp}/T/${run}`,
+    `ENOENT: no such file, open '/var/folders/td/${temp}/T/${run}/notes.txt'`,
+    `{"path":"/var/folders/td/${temp}/T/${run}/received"}`,
+    `file:///var/folders/td/${temp}/T/${run}/received`,
+    `C:/Users/jane/AppData/Local/Temp/${id("windows", 24)}/${id("windows 2", 20)}/out`,
+    `/Users/jane/.cache/app/${id("dot", 24)}/${id("dot 2", 20)}/x.bin`,
+    `/home/jane/build/${id("a", 20)}/${id("b", 20)}/${id("c", 20)}`,
+  ])("leaves %s alone", (path) => expect(mask(path)).toBe(path));
+
+  it.each([
+    // One long name can still be a key.
+    `/home/jane/keys/«${random("long name", 40)}»/x`,
+    `/var/folders/td/${temp}/T/«${random("long name 2", 43)}»`,
+    // Not a file path, so the slashes may belong to the secret.
+    `https://hooks.slack.com/services/«T0${random("team", 8, "ABCDEFGH0123456789")}/B0${random("bot", 8, "ABCDEFGH0123456789")}/${random("hook", 24)}»`,
+    `/services/«T0${random("team", 8, "ABCDEFGH0123456789")}/B0${random("bot", 8, "ABCDEFGH0123456789")}/${random("hook", 24)}»`,
+    `secret: «${random("x", 19)}/${random("y", 20)}»`,
+    `/tmp/app?key=«${random("x", 19)}/${random("y", 20)}»`,
+    `/tmp/app «${random("x", 19)}/${random("y", 20)}»`,
+    `/tmp/app:«${random("x", 19)}/${random("y", 20)}»`,
+    `https://example.com/tmp/«${random("x", 19)}/${random("y", 20)}»`,
+  ])("still masks the marked part of %s", (example) => {
+    expect(mask(example.replace(/[«»]/g, ""))).toBe(example.replace(/«.*?»/g, "[REDACTED:HIGH_ENTROPY]"));
+  });
+});
+
 describe("mayMatch", () => {
   /** What it stands for. Slower, but easy to read. */
   const MAYBE = /@|eyJ|(?:\d\D*){7}|[\w.+/=-]{20}/i;

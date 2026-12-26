@@ -261,6 +261,13 @@ const HEX_ID =
 /** A part of a path that is no token, such as documents or v2. */
 const PATH_WORD = /^(?:[A-Z]?[a-z_-]*|v?\d{1,4})$/;
 
+/**
+ * The start of a path to a file, up to the token: a drive, or a folder that systems have. Any other
+ * text with slashes can be base64, or a URL whose parts are one secret, such as Slack's webhooks.
+ */
+const FILE_PATH =
+  /(?:^|[\s"'`(<[{=,:])(?:file:\/\/)?(?:(?<![A-Za-z])[a-z]:|\/(?:private|var|tmp|home|users|root|usr|opt|etc|srv|mnt|media|run|library|applications|volumes|workspaces?))\/[^\s"'`?&=:;,<>|]*$/i;
+
 /** Public values: hashes in lock files, data URIs, SSH public keys, Google documents, Stripe's publishable keys. */
 const PUBLIC_PREFIX =
   /(?:^|[^A-Za-z\d])(?:sha\d{1,3}|h1)[-:]$|;base64,$|(?:ssh|ecdsa|sk)-[\w.@-]{3,40} $|\/\/(?:docs|drive)\.google\.com\/(?:[\w-]+\/)+$/i;
@@ -292,6 +299,15 @@ function findRandomTokens(text: string): Range[] {
       const token = part.slice(from, to);
       if (token.length < MIN_TOKEN || PUBLIC_TOKEN.test(token) || !looksRandom(token)) continue;
       const before = text.slice(Math.max(0, start - NAME_LENGTH), start);
+      // Short names in a path look random together, but each of them is too short for a key.
+      if (token.includes("/") && FILE_PATH.test(before)) {
+        let at = start;
+        for (const name of token.split("/")) {
+          if (name.length >= MIN_TOKEN && looksRandom(name)) tokens.push([at, at + name.length]);
+          at += name.length + 1;
+        }
+        continue;
+      }
       if (PUBLIC_PREFIX.test(before) || isIdentifier(NAME.exec(before)?.[1])) continue;
       blocks ??= [...text.matchAll(PUBLIC_BLOCK)].map(({ 0: block, index }) => [index, index + block.length]);
       while (nextBlock < blocks.length && blocks[nextBlock]![1] <= start) nextBlock++;

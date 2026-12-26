@@ -292,7 +292,7 @@ Applies to **every** server-to-client message: tool results, `structuredContent`
 | `openai_key` | `[REDACTED:OPENAI_KEY]` | Other `sk-` keys, including those of OpenRouter |
 | `private_key_pem` | `[REDACTED:PRIVATE_KEY]` | PEM and PGP private key blocks, also with one end cut off |
 | `jwt` | `[REDACTED:JWT]` | Signed, unsigned and encrypted tokens |
-| `high_entropy` | `[REDACTED:HIGH_ENTROPY]` | Random-looking tokens of 32 characters or more, with letters and digits |
+| `high_entropy` | `[REDACTED:HIGH_ENTROPY]` | Random-looking tokens of 32 characters or more, with letters and digits. In a full path to a file, such as `/var/folders/...` or `C:/...`, each name counts on its own |
 
 **What is scanned.** All string values, numbers and object keys. Strings that contain JSON or JSON Lines are parsed and scanned inside, so the inner JSON stays valid.
 
