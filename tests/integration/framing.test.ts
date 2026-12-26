@@ -36,9 +36,10 @@ describe("client to server", () => {
 
   it("answers a last message that has no newline before stdin closes", async () => {
     const proxy = ProxyProcess.mock();
-    proxy.write('{"jsonrpc":"2.0","id":1,"method":"echo"}');
+    await proxy.request(1, "echo"); // The server is up.
+    proxy.write('{"jsonrpc":"2.0","id":2,"method":"echo"}');
     expect(await proxy.close()).toBe(0);
-    expect(proxy.messages()).toMatchObject([{ id: 1 }]);
+    expect(proxy.messages()).toMatchObject([{ id: 1 }, { id: 2 }]);
   });
 
   it("answers rejected messages itself and never sends them to the server", async () => {

@@ -4,7 +4,7 @@ import { chmodSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
-import { CLI, isWindows, MOCK_SERVER, ProxyProcess, tempDir } from "./harness.js";
+import { CLI, isWindows, MOCK_SERVER, ProxyProcess, tempDir, until } from "./harness.js";
 
 const ONE_LINE = /^(?:Blocked by )?mcp-breakwater[^\n]*: [^\n]+\. Fix: [^\n]+[^.\n]\.$/;
 
@@ -157,9 +157,9 @@ describe("a server that does not run", () => {
   });
 
   it("is not reported when the client ends it", async () => {
-    const proxy = new ProxyProcess([process.execPath, "-e", "process.stdin.resume().on('end', () => process.exit(3))"]);
-    proxy.process.stdin!.end();
-    expect(await proxy.exit).toBe(3);
+    const proxy = new ProxyProcess([process.execPath, "-e", "process.stdin.resume().on('end', () => process.exit(3)); console.error('up')"]);
+    await until(() => proxy.stderr.includes("up"), "the server");
+    expect(await proxy.close()).toBe(3);
     expect(proxy.stderr).not.toContain("The server stopped");
   });
 
@@ -175,6 +175,7 @@ describe("a server that does not run", () => {
 describe("a problem while the proxy runs", () => {
   it("names the fix when the server writes something else to stdout", async () => {
     const proxy = new ProxyProcess([process.execPath, "-e", "console.log('ready'); process.stdin.resume()"]);
+    await until(() => proxy.stderr.includes("Dropped"), "the server's output to be dropped");
     await proxy.close();
     expect(proxy.stderr).toMatch(/Dropped 5 bytes from the server's stdout: not valid JSON\. Fix: make the server write its logs to stderr\./);
   });

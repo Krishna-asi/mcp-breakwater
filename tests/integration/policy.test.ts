@@ -22,10 +22,12 @@ function launch(options: string[], cwd = tempDir()) {
   const pidFile = join(tempDir(), "pid");
   const args = [CLI, ...options, "--", process.execPath, MOCK_SERVER, "--pid", pidFile];
   return new Promise<{ code: number; stdout: string; stderr: string; started: boolean }>((done) => {
-    const child = execFile(process.execPath, args, { cwd }, (error, stdout, stderr) =>
-      done({ code: error ? Number(error.code) : 0, stdout, stderr, started: existsSync(pidFile) }),
-    );
-    child.stdin!.end();
+    const child = execFile(process.execPath, args, { cwd }, (error, stdout, stderr) => {
+      clearInterval(timer);
+      done({ code: error ? Number(error.code) : 0, stdout, stderr, started: existsSync(pidFile) });
+    });
+    // Once stdin closes, the proxy ends a server that is still starting, which gives another exit code.
+    const timer = setInterval(() => existsSync(pidFile) && child.stdin!.end(), 10);
   });
 }
 
