@@ -144,7 +144,6 @@ mcp-breakwater itself comes from a registry on the same computer, because it is 
 - The benchmark ran on one Windows laptop. Linux and macOS were not measured.
 - **Presets will block about 3 in 10 ordinary PostgreSQL queries,** because their SQL has to pass the check for all three databases. In a sample of 20, it blocked 6, such as those with `ILIKE` or `interval '7 days'`. The config in SPEC.md section 3 is affected. Proposal, not built because it needs a decision: take the database from the server's connection string, such as `postgresql://`.
 - `CLAUDE.md` still uses the old name `mcp-guard`.
-- `SECURITY.md` relies on GitHub's private vulnerability reporting. Turn it on in the repository settings once the repository is public.
 - `npm ci` warns on Node 20 that `@hono/node-server` needs Node 22.12. It comes with the MCP SDK, which only the tests use, and the parts they use do not load it.
 - `package.json` is marked `private` to prevent an accidental publish. Remove at release.
 
