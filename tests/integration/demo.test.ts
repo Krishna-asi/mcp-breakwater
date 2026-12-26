@@ -5,6 +5,7 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import sqlite from "node-sqlite3-wasm";
 import { expect, it } from "vitest";
 import { tempDir, until } from "./harness.js";
 
@@ -85,6 +86,37 @@ it("holds a deletion until it is approved", { timeout: 60_000 }, async () => {
   expect(await approved).toBe("Deleted Hugo Lopez.");
   expect(await count()).toBe('[{"n":7}]');
   await client.close();
+});
+
+it("shows in the recording what really happens", { timeout: 60_000 }, () => {
+  const folder = newFolder();
+  expect(setUp(folder).status).toBe(0);
+  // The same commands as in the tape, which prepare.sh maps to these files.
+  const programs: Record<string, string> = { agent: resolve("demo/agent.mjs"), "mcp-breakwater": resolve("dist/cli.js") };
+  const typed = [...readFileSync("demo/record-demo.tape", "utf8").matchAll(/^Type `(\S+) (.+)`$/gm)];
+  const [select, remove, audit] = typed.map(([, program, rest]) => {
+    const args = [...rest!.matchAll(/"([^"]+)"|(\S+)/g)].map(([, quoted, plain]) => quoted ?? plain!);
+    const { status, stdout, stderr } = spawnSync(process.execPath, [programs[program!]!, ...args], { cwd: folder, encoding: "utf8" });
+    expect({ status, stderr }).toEqual({ status: 0, stderr: "" });
+    return stdout;
+  });
+  expect(typed).toHaveLength(3);
+
+  expect(select!.trimEnd().split("\n")).toEqual([
+    expect.stringMatching(/^name +email +ssn +stripe_key$/),
+    ...["Ana Silva", "Ben Okoro", "Chloe Martin"].map((name) => expect.stringMatching(new RegExp(`^${name} +\\[REDACTED:EMAIL\\] +\\[REDACTED:SSN\\] +\\[REDACTED:STRIPE_KEY\\]$`))),
+  ]);
+  expect(remove).toMatch(/Blocked by mcp-breakwater rule 'dev-safe\/sql':\nsql: DELETE is not allowed, only SELECT\.\nFix: /);
+  const lines = audit!.trimEnd().split("\n");
+  expect(lines).toEqual([
+    expect.stringMatching(/^TIME/),
+    expect.stringMatching(/ allow +query +dev-safe\/sql +9 /),
+    expect.stringMatching(/ deny +query +dev-safe\/sql +0 /),
+  ]);
+  expect(select! + audit!).not.toMatch(/example\.com|987-65|_live_/);
+  const db = new sqlite.Database(join(folder, "shop.db"));
+  expect(db.all("SELECT name FROM customers WHERE id = 2")).toEqual([{ name: "Ben Okoro" }]);
+  db.close();
 });
 
 it("starts afresh, but keeps a policy that was changed", { timeout: 60_000 }, () => {

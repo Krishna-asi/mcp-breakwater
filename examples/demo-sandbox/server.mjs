@@ -34,7 +34,7 @@ server.registerTool(
   "query",
   {
     description:
-      "Runs SQL on the shop's SQLite database. Tables: customers (id, name, email, phone, ssn, card, plan), " +
+      "Runs SQL on the shop's SQLite database. Tables: customers (id, name, email, phone, ssn, card, plan, stripe_key), " +
       "orders (id, customer_id, item, total, ordered_on), integrations (id, service, api_key).",
     inputSchema: { sql: z.string() },
   },

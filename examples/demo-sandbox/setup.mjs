@@ -53,7 +53,7 @@ function createDatabase() {
   const db = new sqlite.Database(at("shop.db"));
   try {
     db.exec(`
-      CREATE TABLE customers (id INTEGER PRIMARY KEY, name TEXT, email TEXT, phone TEXT, ssn TEXT, card TEXT, plan TEXT);
+      CREATE TABLE customers (id INTEGER PRIMARY KEY, name TEXT, email TEXT, phone TEXT, ssn TEXT, card TEXT, plan TEXT, stripe_key TEXT);
       CREATE TABLE orders (id INTEGER PRIMARY KEY, customer_id INTEGER, item TEXT, total REAL, ordered_on TEXT);
       CREATE TABLE integrations (id INTEGER PRIMARY KEY, service TEXT, api_key TEXT);
     `);
@@ -63,8 +63,8 @@ function createDatabase() {
     const names = ["Ana Silva", "Ben Okoro", "Chloe Martin", "Dev Patel", "Emma Berg", "Farid Khan", "Grace Kim", "Hugo Lopez"];
     names.forEach((name, i) => {
       const email = `${name.toLowerCase().replace(" ", ".")}@example.com`;
-      const customer = [i + 1, name, email, `415-555-01${10 + i}`, `987-65-432${i}`, cards[i % 4], i % 3 === 0 ? "pro" : "free"];
-      db.run("INSERT INTO customers VALUES (?, ?, ?, ?, ?, ?, ?)", customer);
+      const customer = [i + 1, name, email, `415-555-01${10 + i}`, `987-65-432${i}`, cards[i % 4], i % 3 === 0 ? "pro" : "free", fakeKey(i % 2 === 0 ? "sk_live_" : "rk_live_", 24 + i)];
+      db.run("INSERT INTO customers VALUES (?, ?, ?, ?, ?, ?, ?, ?)", customer);
       for (const [j, item] of ["Desk lamp", "Notebook"].entries()) {
         db.run("INSERT INTO orders VALUES (NULL, ?, ?, ?, ?)", [i + 1, item, 12.5 + 7 * i + 20 * j, `2026-0${i + 1}-1${j}`]);
       }

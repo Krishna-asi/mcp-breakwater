@@ -13,15 +13,9 @@ Run it in your project folder. It finds the MCP servers of Claude Desktop, Claud
 
 > **Not on npm yet.** Until it is, [run it from source](#run-from-source).
 
-<!-- M13: the 15-second terminal GIF goes here and replaces the text below. -->
+![A terminal: a query returns customers with emails, SSNs and Stripe keys masked, a DELETE is blocked, and the audit log lists both calls](demo/demo.gif)
 
-```
-Agent:  SELECT name, email, ssn, card FROM customers LIMIT 1
-Gets:   [{"name":"Ana Silva","email":"[REDACTED:EMAIL]","ssn":"[REDACTED:SSN]","card":"[REDACTED:CREDIT_CARD]"}]
-
-Agent:  DELETE FROM customers
-Gets:   Blocked by mcp-breakwater rule 'dev-safe/sql': sql: DELETE is not allowed, only SELECT.
-```
+A script plays the agent here, with made-up customers. The calls and answers are real: [record-demo.tape](demo/record-demo.tape) makes this recording, and `npm run demo` lets you try it.
 
 - **No LLM and no cloud.** Parsers, patterns and your rules decide, on your computer.
 - **Any local MCP server.** One line in your client's config. The server does not change.
