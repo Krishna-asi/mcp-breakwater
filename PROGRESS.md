@@ -1,6 +1,6 @@
 # Progress
 
-Current phase: **Phase 4.** M1 to M14 are done, and M15 has not started. M14 has not run in CI yet. Updated 2026-12-25.
+Current phase: **Phase 4.** M1 to M15 are done, and M16 has not started. Updated 2026-12-25.
 
 ## Milestones
 
@@ -20,17 +20,18 @@ Current phase: **Phase 4.** M1 to M14 are done, and M15 has not started. M14 has
 | 3 | M11: automated check that a fresh install takes under 60 seconds | Done 2026-12-25 |
 | 4 | M12: README with six use cases | Done 2026-12-25 |
 | 4 | M13: demo recording | Done 2026-12-25 |
-| 4 | M14: guide for contributors, CI, first issues | Done 2026-12-25, waiting for approval |
-| 5 | M15, M16 | Next |
+| 4 | M14: guide for contributors, CI, first issues | Done 2026-12-25 |
+| 5 | M15: launch posts | Done 2026-12-25, waiting for approval |
+| 5 | M16: guide for issues and patch releases | Next |
 
 ## Tests
 
-| Suite | M14 on Windows 11, Node 25.2.1 | M13 in CI, Node 20 and 22 |
+| Suite | M15 on Windows 11, Node 25.2.1 | M14 in CI, Node 20 and 22 |
 |---|---|---|
-| Unit | 818 passed | Ubuntu and macOS: 785 passed, 25 skipped. Windows: 810 passed |
+| Unit | 818 passed | Ubuntu and macOS: 793 passed, 25 skipped. Windows: 818 passed |
 | Integration (real child processes) | 285 passed, 10 skipped | Ubuntu and macOS: 291 passed, 4 skipped. Windows: 285 passed, 10 skipped |
 
-[Last CI run](https://github.com/Krishna-asi/mcp-breakwater/actions/runs/51873333997), on `a286fb9` (M13): all six jobs passed.
+[Last CI run](https://github.com/Krishna-asi/mcp-breakwater/actions/runs/51874820929), on `94f1137` (M14): all six jobs passed.
 
 [The first CI run of M5](https://github.com/Krishna-asi/mcp-breakwater/actions/runs/51850821858), on `e1f3fc8`, passed on Ubuntu and macOS and failed on Windows. It found a real bug: the proxy crashed if `approve` asked about a call at the moment it was decided. This is fixed and has its own test.
 
@@ -39,6 +40,8 @@ M11 looked for flaky tests. On Windows, all tests ran four times in a row withou
 The 10 tests skipped on Windows cover SIGTERM, SIGINT and SIGHUP, which it does not have, file permissions and links, a server file that is not executable, and the questions of `approve` and `wrap` in a real terminal. `approve` and `init` were tried by hand on Windows, in a pseudo-terminal. Ubuntu and macOS skip 25 unit tests about Windows drives and file names, and two integration tests: one about Windows short names, and one about where Windows keeps the settings of Claude Desktop.
 
 To test the tests, the code was changed in one place at a time, for example by removing a check. In M2, the tests noticed 63 of 64 changes, and the last one now has its own tests. In M3, they noticed 211 of 213, and the others make no difference for realistic input. In M4, the unit tests noticed 57 of 61. One of the others has its own test since. The rest are second checks of something that is denied anyway, at least on Windows. In M5, they noticed 13 of 14. With the last one, held calls are still denied when the client leaves, only a little later. In M6, they noticed 16 of 17. The last one only saves memory. In M7, they noticed 17 of 19, and the other two now have tests. An intermittent failure also showed that `doctor` could call a good setup broken, in 3 of 190 runs. Its test secrets are now the same every time. In M8, they noticed all 5 changes to the faster masking code, which is also compared with the regex that it replaced on 50,000 texts.
+
+M15 wrote notes for the launch posts, which are not in this repository. Every figure, command and config in them was checked against this repository, `init` and `wrap --undo` were run on the config that they show, and a new benchmark run was no slower than the published figures. Hacker News does not allow generated text, so that file has only facts and an outline.
 
 M14 was tested by following the guide and all three issue templates in a fresh clone: a detector for Slack tokens, a new tool name in the presets, and one more PostgreSQL function. Each worked, and all tests passed. A test checks that the files, commands and code they name still exist.
 
@@ -145,6 +148,7 @@ mcp-breakwater itself comes from a registry on the same computer, because it is 
 
 **Before the release**
 
+- Try the policy for databases with the real DBHub. In M15, `init` started DBHub without a database behind it, and got no answer within 60 s. The cause is not known: it may be the missing database or a slow first download.
 - The README opens with `npx -y mcp-breakwater init`, which works only once the package is on npm. Then remove the note below it and the section "Run from source".
 - The config in SPEC.md section 3 still uses `@modelcontextprotocol/server-postgres`, which is archived. The README uses DBHub, which is maintained.
 
