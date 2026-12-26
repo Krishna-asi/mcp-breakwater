@@ -239,7 +239,13 @@ If you edit a config by hand, use full paths. On Windows, write them with `/`, a
 
 ### Update
 
-`init` and `wrap` write a fixed version into your configs, such as `mcp-breakwater@0.1.0`, so an update is your choice. To update, change that number and restart your client. Running `wrap` again does not change it.
+`init` and `wrap` write a fixed version into your configs, such as `mcp-breakwater@0.1.0`, so an update is your choice:
+
+```sh
+npx -y mcp-breakwater@latest wrap
+```
+
+It shows what will change and asks first. Each server keeps its policy. Add `--config` if you used it to wrap a server. Then restart your client. `doctor` tells you if a server uses an older version than the one you run it with.
 
 ### Start from a preset
 

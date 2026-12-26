@@ -481,6 +481,7 @@ Restart Claude Code to use the change.
 - **What `wrap` changes.** Only `command` and `args` of an entry. The rest of the file stays byte for byte. The file is replaced in one step, and only if nobody changed it while the user was asked. If any config cannot be read, none is changed.
 - `wrap` needs `./policy.yaml`, `--policy` or `--preset`. It never wraps a server twice and writes absolute policy paths, because clients start servers from varying folders.
 - **How the proxy is started.** A run through `npx` writes `npx -y mcp-breakwater@<version>`, so that an update is the user's choice. Any other run writes the paths of Node and of the CLI that is running.
+- **Updates.** A newer version that runs through `npx` replaces only an older version number in a wrapped entry. The entry keeps its policy and options, so no policy is needed. It never goes back to an older version, and leaves tags and ranges such as `latest` alone. `doctor` warns about older versions.
 - Each `wrap` makes a new backup and never overwrites one. A backup can hold the same tokens as the config.
 - `wrap --undo` unwraps the entries in place, so later edits to the config survive.
 - **What `init` allows.** Its policy extends the preset. For the reference file server, it adds the folders in that server's arguments, because a desktop app has no project folder. It leaves out a whole drive, the home folder and folders above it, and says so. It never changes a policy that exists.

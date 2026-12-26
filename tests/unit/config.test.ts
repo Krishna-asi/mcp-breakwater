@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { homedir, tmpdir } from "node:os";
 import { join, parse } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { Config } from "../../src/config/edit.js";
+import { Config, isOlder } from "../../src/config/edit.js";
 import { readFileFolders, writePolicy } from "../../src/config/policy-file.js";
 import { loadPolicyFile, loadPreset } from "../../src/policy/load.js";
 
@@ -93,7 +93,7 @@ describe("reading a server", () => {
     ["node", [join(process.cwd(), "dist", "cli.js"), ...tail]],
     ["node", ["/gone/mcp-breakwater/dist/cli.js", ...tail]],
   ])("sees that it is wrapped: %s %j", (command, args) => {
-    expect(entry({ command, args }).wrapped).toEqual({ proxyArgs: ["--policy", "/p.yaml"], original });
+    expect(entry({ command, args }).wrapped).toMatchObject({ proxyArgs: ["--policy", "/p.yaml"], original });
   });
 
   it.each([
@@ -106,6 +106,29 @@ describe("reading a server", () => {
   ])("sees that it is not wrapped: %s %j", (command, args) => {
     expect(entry({ command, args }).wrapped).toBeUndefined();
   });
+});
+
+describe("isOlder", () => {
+  it.each([
+    ["0.1.0", "0.1.1"],
+    ["0.1.9", "0.1.10"],
+    ["0.9.9", "0.10.0"],
+    ["0.10.10", "1.0.0"],
+    ["1.0.0-rc.1", "1.0.0"],
+    ["1.0.0-rc.1", "1.0.1-beta.1"],
+  ])("%s is older than %s, but not the other way round", (older, newer) => {
+    expect([isOlder(older, newer), isOlder(newer, older)]).toEqual([true, false]);
+  });
+
+  it.each([
+    ["1.0.0", "1.0.0"],
+    ["1.0.0-a", "1.0.0-b"], // Which one comes first does not matter enough.
+    ["latest", "1.0.0"],
+    ["^0.1.0", "1.0.0"],
+    ["0.1", "1.0.0"],
+    ["npm:other@0.1.0", "1.0.0"],
+    [undefined, "1.0.0"],
+  ])("%s is not older than %s", (version, than) => expect(isOlder(version, than)).toBe(false));
 });
 
 describe("the policy file of init", () => {

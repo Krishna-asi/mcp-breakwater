@@ -1,6 +1,6 @@
 // init, wrap and doctor: the built CLI edits real config files and starts real servers from them.
 import { spawn, type SpawnOptions } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -29,8 +29,8 @@ function project(files: Record<string, unknown> = {}) {
     writeFileSync(join(root, path), typeof content === "string" ? content : `${JSON.stringify(content, null, 2)}\n`);
   };
   for (const [path, content] of Object.entries(files)) write(path, content);
-  const run = async (args: string[], options: SpawnOptions = {}) => {
-    const child = spawn(node, [CLI, ...args], { cwd, env, stdio: ["ignore", "pipe", "pipe"], ...options });
+  const run = async (args: string[], options: SpawnOptions = {}, cli = CLI) => {
+    const child = spawn(node, [cli, ...args], { cwd, env, stdio: ["ignore", "pipe", "pipe"], ...options });
     let [stdout, stderr] = ["", ""];
     child.stdout!.on("data", (chunk) => (stdout += chunk));
     child.stderr!.on("data", (chunk) => (stderr += chunk));
@@ -232,6 +232,85 @@ describe("wrap", () => {
     python.stdin.write(answer);
     expect(await ended).toBe(code);
     expect(servers(CODE).a.command).toBe(command);
+  });
+});
+
+describe("updating", () => {
+  const { version } = JSON.parse(readFileSync("package.json", "utf8"));
+  /** Older than any version of this package, and newer. */
+  const [OLD, NEW] = ["0.0.0-old", "999.0.0"];
+  const pinned = (at: string, ...options: string[]) => ({
+    command: "npx",
+    args: ["-y", `mcp-breakwater@${at}`, ...options, "--", node, SDK_SERVER, "mcp-breakwater@0.0.0-old"],
+  });
+  /** The CLI in a folder like npx's cache, which is how it knows that npx started it. */
+  function setUp(files: Record<string, unknown>) {
+    const all = project(files);
+    const cli = join(all.root, "_npx", "1", "node_modules", "mcp-breakwater", "dist", "cli.js");
+    mkdirSync(dirname(cli), { recursive: true });
+    copyFileSync(CLI, cli);
+    writeFileSync(join(dirname(dirname(cli)), "package.json"), '{"name":"mcp-breakwater","type":"module"}');
+    return { ...all, npx: (...args: string[]) => all.run(args, {}, cli) };
+  }
+
+  it("changes only the version of a wrapped server, and needs no policy here", async () => {
+    const own = ["--policy", "/other/policy.yaml", "--mode", "observe"];
+    const { npx, read, cwd } = setUp({ [CODE]: { mcpServers: { a: { ...pinned(OLD, ...own), env: { K: "v" } } } } });
+    const before = read(CODE);
+
+    const dry = await npx("wrap", "--dry-run");
+    expect(dry.stderr).toContain(`will update ${OLD} to ${version}`);
+    expect(read(CODE)).toBe(before);
+
+    const { code, stderr } = await npx("wrap", "--yes");
+    expect(code, stderr).toBe(0);
+    expect(stderr).toContain("Updated 1 server in Claude Code (.mcp.json).");
+    expect(stderr).toContain("Restart Claude Code");
+    expect(read(CODE)).toBe(before.replace(`mcp-breakwater@${OLD}`, `mcp-breakwater@${version}`));
+    expect(read(`${CODE}.breakwater-backup`)).toBe(before);
+    expect(existsSync(join(cwd, "policy.yaml"))).toBe(false);
+
+    expect((await npx("wrap")).stderr).toContain("already wrapped");
+  });
+
+  it("never goes back, and leaves versions that are not fixed alone", async () => {
+    const mcpServers = { newer: pinned(NEW), same: pinned(version), tag: pinned("latest"), range: pinned("^0.0.0-old"), path: { command: node, args: [CLI, "--", node] } };
+    const { npx, read } = setUp({ [CODE]: { mcpServers } });
+    const before = read(CODE);
+    const { code, stderr } = await npx("wrap", "--yes");
+    expect({ code, stderr }).toEqual({ code: 0, stderr: expect.stringContaining("Nothing to change.") });
+    expect(stderr).toContain(`already wrapped, by the newer ${NEW}`);
+    expect(read(CODE)).toBe(before);
+  });
+
+  it("updates only the named server, and wraps new ones with the policy given", async () => {
+    const mcpServers = { a: pinned(OLD, "--preset", "pii-only"), b: pinned(OLD), c: sdk };
+    const { npx, servers } = setUp({ [CODE]: { mcpServers } });
+    await npx("wrap", "b", "--yes");
+    expect(servers(CODE)).toEqual({ ...mcpServers, b: pinned(version) });
+
+    // The new one needs a policy.
+    const { code, stderr } = await npx("wrap", "--yes");
+    expect({ code, stderr }).toEqual({ code: 2, stderr: expect.stringContaining("There is no policy.yaml here") });
+    const both = await npx("wrap", "--preset", "dev-safe", "--yes");
+    expect(both.stderr).toContain("Wrapped 1 server and updated 1 in Claude Code (.mcp.json).");
+    expect(servers(CODE).a).toEqual(pinned(version, "--preset", "pii-only"));
+    expect(servers(CODE).c.args).toEqual(["-y", `mcp-breakwater@${version}`, "--preset", "dev-safe", "--", node, SDK_SERVER]);
+  });
+
+  it("is not done by a build from source, whose version may not be on npm", async () => {
+    const { run, read } = setUp({ [CODE]: { mcpServers: { a: pinned(OLD) } } });
+    const before = read(CODE);
+    expect((await run(["wrap", "--yes"])).stderr).toContain("Nothing to change.");
+    expect(read(CODE)).toBe(before);
+  });
+
+  it("is suggested by doctor", async () => {
+    const { npx } = setUp({ [CODE]: { mcpServers: { a: pinned(OLD, "--preset", "dev-safe"), b: pinned(NEW, "--preset", "dev-safe") } } });
+    const { stdout, stderr } = await npx("doctor");
+    const text = stdout + stderr;
+    expect(text).toMatch(/warn +a, Claude Code \(\.mcp\.json\)\s+uses the older version 0\.0\.0-old\. Fix: run npx -y mcp-breakwater@latest wrap/);
+    expect(text).not.toContain(`version ${NEW}`);
   });
 });
 

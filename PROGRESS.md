@@ -22,16 +22,16 @@ Current phase: **Phase 4.** All milestones are done. The package is not released
 | 4 | M13: demo recording | Done 2026-12-25 |
 | 4 | M14: guide for contributors, CI, first issues | Done 2026-12-25 |
 | 5 | M15: launch posts | Done 2026-12-25 |
-| 5 | M16: guide for issues and patch releases | Done 2026-12-25, waiting for approval |
+| 5 | M16: guide for issues and patch releases | Done 2026-12-25 |
 
 ## Tests
 
-| Suite | M16 on Windows 11, Node 25.2.1 | M14 in CI, Node 20 and 22 |
+| Suite | Now on Windows 11, Node 25.2.1 | M16 in CI, Node 20 and 22 |
 |---|---|---|
-| Unit | 821 passed | Ubuntu and macOS: 793 passed, 25 skipped. Windows: 818 passed |
-| Integration (real child processes) | 289 passed, 10 skipped | Ubuntu and macOS: 291 passed, 4 skipped. Windows: 285 passed, 10 skipped |
+| Unit | 834 passed | Ubuntu and macOS: 796 passed, 25 skipped. Windows: 821 passed |
+| Integration (real child processes) | 295 passed, 10 skipped | Ubuntu and macOS: 295 passed, 4 skipped. Windows: 289 passed, 10 skipped |
 
-[Last CI run](https://github.com/Krishna-asi/mcp-breakwater/actions/runs/51874820929), on `94f1137` (M14): all six jobs passed.
+[Last CI run](https://github.com/Krishna-asi/mcp-breakwater/actions/runs/51880119856), on `1ef6a9e` (M16): all six jobs passed.
 
 [The first CI run of M5](https://github.com/Krishna-asi/mcp-breakwater/actions/runs/51850821858), on `e1f3fc8`, passed on Ubuntu and macOS and failed on Windows. It found a real bug: the proxy crashed if `approve` asked about a call at the moment it was decided. This is fixed and has its own test.
 
@@ -40,6 +40,8 @@ M11 looked for flaky tests. On Windows, all tests ran four times in a row withou
 The 10 tests skipped on Windows cover SIGTERM, SIGINT and SIGHUP, which it does not have, file permissions and links, a server file that is not executable, and the questions of `approve` and `wrap` in a real terminal. `approve` and `init` were tried by hand on Windows, in a pseudo-terminal. Ubuntu and macOS skip 25 unit tests about Windows drives and file names, and two integration tests: one about Windows short names, and one about where Windows keeps the settings of Claude Desktop.
 
 To test the tests, the code was changed in one place at a time, for example by removing a check. In M2, the tests noticed 63 of 64 changes, and the last one now has its own tests. In M3, they noticed 211 of 213, and the others make no difference for realistic input. In M4, the unit tests noticed 57 of 61. One of the others has its own test since. The rest are second checks of something that is denied anyway, at least on Windows. In M5, they noticed 13 of 14. With the last one, held calls are still denied when the client leaves, only a little later. In M6, they noticed 16 of 17. The last one only saves memory. In M7, they noticed 17 of 19, and the other two now have tests. An intermittent failure also showed that `doctor` could call a good setup broken, in 3 of 190 runs. Its test secrets are now the same every time. In M8, they noticed all 5 changes to the faster masking code, which is also compared with the regex that it replaced on 50,000 texts.
+
+After M16, `wrap` learned to update servers that use an older version, and `doctor` to warn about them. Before that, a security patch would not have reached anyone who ran `init`.
 
 M16 added [PLAYBOOK.md](PLAYBOOK.md), a form for bug reports, and two scripts: `npm run replay` repeats a reported call, and `npm run scan` shows what would be masked in a folder. The release checklist was followed in a fresh clone with a practice version, up to publishing: all tests, the fresh install in 12.8 s, and the contents of the package. Publishing, tagging and taking back a bad release were not tried.
 
@@ -124,7 +126,6 @@ mcp-breakwater itself comes from a registry on the same computer, because it is 
 
 ## Open issues
 
-- **A patch does not reach users by itself, and nothing tells them.** `init` and `wrap` write a fixed version, by design. But a newer `wrap` then says "already wrapped" and changes nothing, and `doctor` does not mention that the version is old. Tried with two versions. Until then, users change the number by hand. Proposal: let `wrap` update the version, and let `doctor` warn if a config names an older version than the one that is running. Best done before the first release.
 - **`dev-safe` misses three tools of Desktop Commander:** `edit_block`, `write_pdf` and `start_search` can reach files outside the project, because the preset does not list their names. Tried with the rule engine. That server can also run any command, so the path check alone cannot contain it. Proposal: add the three names.
 - **The fresh install has little room on Windows in CI:** up to 48 of 60 seconds. If the check starts to fail there without a change, the cause may be only a slow machine.
 - **On Windows, a project can replace the server's command.** If a client starts the proxy in a project folder, a file there such as `npx.cmd` is run instead of the real `npx`, because Windows looks in the current folder first. Read in the code of `cross-spawn` and `which`, not tried. Proposal: look only on PATH, unless the command contains a slash. This needs a decision, because it could break configs that name a file in the project without its folder.

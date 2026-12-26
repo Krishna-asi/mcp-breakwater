@@ -8,9 +8,12 @@ import { decide } from "../policy/engine.js";
 import { loadPolicyFile, loadPreset, type Policy, StartupError } from "../policy/load.js";
 import { problem } from "../policy/schema.js";
 import { countUserServers, describeFile, findConfigs, type Selection } from "./clients.js";
-import { Config, type Server } from "./edit.js";
+import { Config, isOlder, type Server } from "./edit.js";
 import { listTools, runTestCalls } from "./probe.js";
 import { confirm, describeCommand, formatTable, POLICY_FILE, type Print } from "./setup.js";
+
+/** Replaced with the package version by scripts/build.mjs. */
+declare const VERSION: string;
 
 export interface DoctorOptions extends Selection {
   policy?: string | undefined;
@@ -59,6 +62,10 @@ export async function doctor(options: DoctorOptions, print: Print): Promise<numb
     else if (!server.wrapped) add("warn", label, "not protected. Fix: run mcp-breakwater wrap");
     else if (usesVariables(server)) add("warn", label, "protected, but not started: only the client can fill in its ${...} variables");
     else startable.push(each);
+    const { version } = server.wrapped?.pinned ?? {};
+    if (isOlder(version, VERSION)) {
+      add("warn", label, `uses the older version ${version}. Fix: run npx -y mcp-breakwater@latest wrap`);
+    }
   }
   const userServers = options.config || options.client ? 0 : countUserServers();
   if (userServers > 0) {

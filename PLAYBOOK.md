@@ -90,7 +90,7 @@ For maintainers. A patch (0.1.x) fixes something and changes no option, default 
 
 **Users do not get a patch by themselves.** `init` and `wrap` write a fixed version into the client's config, so that an update is the user's choice. Put this into the notes of every release:
 
-> To update, replace the version in `mcp-breakwater@0.1.0` in your client's config, and restart the client. Running `wrap` again does not change it.
+> To update, run `npx -y mcp-breakwater@latest wrap` in your project folder, and restart your client.
 
 **If a release is bad,** do not unpublish it: configs that name it would stop working. Go back first, then fix it in the next patch:
 
@@ -98,6 +98,8 @@ For maintainers. A patch (0.1.x) fixes something and changes no option, default 
 npm dist-tag add mcp-breakwater@<last good version> latest
 npm deprecate mcp-breakwater@<bad version> "<what is wrong>. Use <last good version>."
 ```
+
+`wrap` never goes back to an older version. Those who already updated have to change the number in their config, so say that in the release notes.
 
 ### Before the first release
 

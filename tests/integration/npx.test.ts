@@ -65,3 +65,12 @@ it("init writes a config that starts npx, not a file in its cache", { timeout: 6
     args: ["-y", `mcp-breakwater@${version}`, "--preset", "dev-safe", "--", process.execPath, SDK_SERVER],
   });
 });
+
+it("a newer version updates such a config, and keeps its policy", { timeout: 60_000 }, () => {
+  const server = (version: string) => ({ command: "npx", args: ["-y", `mcp-breakwater@${version}`, "--preset", "pii-only", "--", process.execPath, SDK_SERVER] });
+  writeFileSync(join(project, ".mcp.json"), JSON.stringify({ mcpServers: { a: server("0.0.0-old") } }));
+  const { status, stderr } = spawn.sync("npx", npx("wrap", "--config", ".mcp.json", "--yes"), { encoding: "utf8", cwd: project, env: env() });
+  expect(status, stderr).toBe(0);
+  const { version } = JSON.parse(readFileSync("package.json", "utf8"));
+  expect(JSON.parse(readFileSync(join(project, ".mcp.json"), "utf8")).mcpServers.a).toEqual(server(version));
+});

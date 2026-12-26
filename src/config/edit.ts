@@ -14,6 +14,12 @@ export interface Command {
   args: string[];
 }
 
+/** The version in "mcp-breakwater@<version>", and which of the args that is. */
+interface Pinned {
+  version: string;
+  at: number;
+}
+
 export interface Server extends Command {
   name: string;
   env: Record<string, string>;
@@ -21,7 +27,7 @@ export interface Server extends Command {
   /** Why the proxy cannot be put in front of it. */
   unsupported?: string;
   /** Set if the proxy is already in front of it. */
-  wrapped?: { proxyArgs: string[]; original: Command };
+  wrapped?: { proxyArgs: string[]; original: Command; pinned?: Pinned };
 }
 
 export class Config {
@@ -93,7 +99,20 @@ function unwrap({ command, args }: Command): Server["wrapped"] {
   const start = words.findIndex(isProxy);
   if (start === -1) return undefined;
   const [original, ...originalArgs] = args.slice(end + 1);
-  return { proxyArgs: words.slice(start + 1), original: { command: original!, args: originalArgs } };
+  const version = /^mcp-breakwater@(.+)$/.exec(words[start]!)?.[1];
+  return {
+    proxyArgs: words.slice(start + 1),
+    original: { command: original!, args: originalArgs },
+    ...(version !== undefined && start > 0 && { pinned: { version, at: start - 1 } }),
+  };
+}
+
+/** Whether a fixed version is older. Tags and ranges, such as latest or ^0.1.0, are not fixed. */
+export function isOlder(version: string | undefined, than: string): boolean {
+  const [a, b] = [version, than].map((text) => /^(\d+)\.(\d+)\.(\d+)(-.+)?$/.exec(text ?? ""));
+  if (!a || !b) return false;
+  for (const i of [1, 2, 3]) if (a[i] !== b[i]) return Number(a[i]) < Number(b[i]);
+  return a[4] !== undefined && b[4] === undefined;
 }
 
 function isProxy(word: string): boolean {

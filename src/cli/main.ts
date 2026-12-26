@@ -20,7 +20,7 @@ const USAGE = `Usage: mcp-breakwater <command>
 
 Commands:
   init     Create policy.yaml here, protect the servers in your client configs, and check them
-  wrap     Protect servers: wrap [server...]. With --undo, stop protecting them
+  wrap     Protect servers, or update their protection: wrap [server...]. With --undo, remove it
   doctor   Check the policy, the client configs and the protected servers
   approve  Decide about calls that need approval. Needs a terminal
   audit    Show what was called and what happened to it

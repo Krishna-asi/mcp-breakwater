@@ -7,7 +7,7 @@ import { printable } from "../approval/gate.js";
 import { loadPolicyFile, loadPreset, StartupError } from "../policy/load.js";
 import { PRESET_NAMES, problem } from "../policy/schema.js";
 import { candidates, CLIENTS, type ConfigFile, countUserServers, describeFile, findConfigs, type Selection } from "./clients.js";
-import { type Command, Config } from "./edit.js";
+import { type Command, Config, isOlder } from "./edit.js";
 import { doctor } from "./doctor.js";
 import { readFileFolders, writePolicy } from "./policy-file.js";
 
@@ -15,6 +15,7 @@ import { readFileFolders, writePolicy } from "./policy-file.js";
 declare const VERSION: string;
 
 export const POLICY_FILE = "policy.yaml";
+const PACKAGE = `mcp-breakwater@${VERSION}`;
 export const CLI_PATH = fileURLToPath(import.meta.url);
 
 export type Print = (text: string) => void;
@@ -38,6 +39,8 @@ interface Job {
   file: ConfigFile;
   config: Config;
   commands: Map<string, Command>;
+  /** How many of them only get another version of the proxy. */
+  updated: number;
   text: string;
 }
 
@@ -46,8 +49,10 @@ export async function wrap(options: WrapOptions, print: Print): Promise<number> 
   if (undo && (options.policy ?? options.preset) !== undefined) {
     throw new StartupError(problem("--undo needs no policy", "remove --policy or --preset"));
   }
-  const proxyArgs = undo ? [] : readPolicyArgs(options);
-  const jobs = plan(readConfigs(options), names, proxyArgs, undo, print);
+  // An update keeps the policy of each server, so there may be no need for one here.
+  const hasPolicy = (options.policy ?? options.preset) !== undefined;
+  const given = hasPolicy ? readPolicyArgs(options) : undefined;
+  const jobs = plan(readConfigs(options), names, () => given ?? readPolicyArgs(options), undo, print);
   if (!jobs.some(isChanged)) {
     print("Nothing to change.");
     return 0;
@@ -77,7 +82,7 @@ export async function init({ preset, yes = false, ...selection }: InitOptions, p
   }
 
   const configs = readConfigs(selection);
-  const jobs = plan(configs, [], ["--policy", path], false, print);
+  const jobs = plan(configs, [], () => ["--policy", path], false, print);
   const servers = configs.flatMap(({ config }) => config.servers.map(({ wrapped, ...server }) => wrapped?.original ?? server));
   const folders = readFileFolders(servers, process.cwd());
   print("");
@@ -142,7 +147,7 @@ function readPolicyArgs({ policy, preset }: WrapOptions): string[] {
 function plan(
   configs: { file: ConfigFile; config: Config }[],
   names: string[],
-  proxyArgs: string[],
+  proxyArgs: () => string[],
   undo: boolean,
   print: Print,
 ): Job[] {
@@ -154,14 +159,24 @@ function plan(
   const proxy = proxyCommand();
   return configs.map(({ file, config }) => {
     const commands = new Map<string, Command>();
+    let updated = 0;
     const rows = config.servers
       .filter(({ name }) => names.length === 0 || names.includes(name))
       .map((server) => {
         const { name, command, args, wrapped, unsupported } = server;
         const row = (state: string) => [name, unsupported ? "-" : describeCommand(wrapped?.original ?? server), state];
         if (unsupported) return row(`skipped: ${unsupported}`);
-        if (Boolean(wrapped) !== undo) return row(undo ? "not wrapped" : "already wrapped");
-        const wrappedArgs = [...proxy.args, ...proxyArgs, "--", command, ...args];
+        if (undo && !wrapped) return row("not wrapped");
+        if (wrapped && !undo) {
+          const { version, at } = wrapped.pinned ?? {};
+          if (version === undefined || at === undefined) return row("already wrapped");
+          if (isOlder(VERSION, version)) return row(`already wrapped, by the newer ${version}`);
+          if (!proxy.isPublished || !isOlder(version, VERSION)) return row("already wrapped");
+          commands.set(name, { command, args: args.with(at, PACKAGE) });
+          updated++;
+          return row(`will update ${version} to ${VERSION}`);
+        }
+        const wrappedArgs = [...proxy.args, ...(undo ? [] : proxyArgs()), "--", command, ...args];
         commands.set(name, wrapped ? wrapped.original : { command: proxy.command, args: wrappedArgs });
         return row(undo ? "will unwrap" : "will wrap");
       });
@@ -169,14 +184,14 @@ function plan(
       print(`Found ${count(rows.length, "MCP server")} in ${describeFile(file)}`);
       print(formatTable(rows));
     }
-    return { file, config, commands, text: config.withCommands(commands) };
+    return { file, config, commands, updated, text: config.withCommands(commands) };
   });
 }
 
 /** npx keeps packages in a cache that it can clear at any time, so a path in it must not go into a config. */
-function proxyCommand(): Command {
-  if (/[\\/]_npx[\\/]/.test(CLI_PATH)) return { command: "npx", args: ["-y", `mcp-breakwater@${VERSION}`] };
-  return { command: process.execPath, args: [CLI_PATH] };
+function proxyCommand(): Command & { isPublished: boolean } {
+  if (/[\\/]_npx[\\/]/.test(CLI_PATH)) return { command: "npx", args: ["-y", PACKAGE], isPublished: true };
+  return { command: process.execPath, args: [CLI_PATH], isPublished: false };
 }
 
 const isChanged = ({ commands }: Job) => commands.size > 0;
@@ -200,7 +215,7 @@ function printRestart(jobs: Job[], print: Print): void {
 // --- Changing files ---
 
 function apply(jobs: Job[], undo: boolean, print: Print): void {
-  for (const { file, config, commands, text } of jobs.filter(isChanged)) {
+  for (const { file, config, commands, updated, text } of jobs.filter(isChanged)) {
     // The user may have taken a while to answer.
     if (readFileSync(file.path, "utf8") !== config.text) {
       throw new StartupError(problem(`"${file.path}" was changed by another program, so it was left alone`, "run the command again"));
@@ -212,7 +227,13 @@ function apply(jobs: Job[], undo: boolean, print: Print): void {
       const reason = (error as NodeJS.ErrnoException).code ?? "unknown error";
       throw new StartupError(problem(`Cannot change "${file.path}" (${reason})`, "close the client, check the file's permissions, and try again"));
     }
-    print(`${undo ? "Unwrapped" : "Wrapped"} ${count(commands.size, "server")} in ${describeFile(file)}.`);
+    const wrapped = commands.size - updated;
+    const done = undo
+      ? `Unwrapped ${count(commands.size, "server")}`
+      : wrapped === 0
+        ? `Updated ${count(updated, "server")}`
+        : `Wrapped ${count(wrapped, "server")}${updated > 0 ? ` and updated ${updated}` : ""}`;
+    print(`${done} in ${describeFile(file)}.`);
   }
 }
 
