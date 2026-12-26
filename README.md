@@ -4,6 +4,8 @@
 
 [![CI](https://github.com/Krishna-asi/mcp-breakwater/actions/workflows/ci.yml/badge.svg)](https://github.com/Krishna-asi/mcp-breakwater/actions/workflows/ci.yml)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+[![Node.js 20 or later](https://img.shields.io/badge/node-%E2%89%A5%2020-brightgreen.svg)](#run-from-source)
+[![Open source](https://img.shields.io/badge/open-source-orange.svg)](CONTRIBUTING.md)
 
 ```sh
 npx -y mcp-breakwater init
@@ -11,7 +13,7 @@ npx -y mcp-breakwater init
 
 Run it in your project folder. It finds the MCP servers of Claude Desktop, Claude Code and Cursor, and puts itself in front of each one. It shows what it will change and asks first.
 
-> **Not on npm yet.** Until it is, [run it from source](#run-from-source).
+> **Early version, not on npm yet.** Until it is, [run it from source](#run-from-source). On Windows, use it only in projects you trust: see [the limits](#what-it-blocks-and-what-it-does-not).
 
 ![A terminal: a query returns customers with emails, SSNs and Stripe keys masked, a DELETE is blocked, and the audit log lists both calls](demo/demo.gif)
 
@@ -20,6 +22,8 @@ A script plays the agent here, with made-up customers. The calls and answers are
 - **No LLM and no cloud.** Parsers, patterns and your rules decide, on your computer.
 - **Any local MCP server.** One line in your client's config. The server does not change.
 - **Denies when in doubt.** If a check fails or nobody answers, the call is blocked.
+
+**Contents:** [Before and after](#before-and-after) · [Use cases](#use-cases) · [What it blocks](#what-it-blocks-and-what-it-does-not) · [Speed](#speed) · [Use](#use) · [Your own rules](#write-your-own-rules) · [When something is blocked](#when-something-is-blocked) · [Contributing](#contributing)
 
 ## Before and after
 
@@ -184,6 +188,7 @@ Stripe and Linear run their servers remotely. mcp-breakwater needs a local comma
 | Data sent to unknown sites | **Blocked** | Redirects, and data sent to a site on your list |
 | Destructive calls | **Held for you** | An agent that can run commands as you can also approve its own calls |
 | A malicious MCP server | Not prevented | It runs with your rights. This is not a sandbox |
+| A project that brings its own programs | Not prevented | On Windows, a file such as `npx.cmd` or `node.exe` in the project folder can run in place of the real program. On every system, `npx` prefers a package in the project's `node_modules`, so a planted copy can replace the server or mcp-breakwater itself |
 | Prompt injection | Not detected | Your rules limit what it can do through this server |
 | Tools that are not wrapped | Not covered | Such as the client's own file and shell tools |
 
@@ -235,7 +240,7 @@ Then write `node /path/to/mcp-breakwater/dist/cli.js` wherever this page says `n
 
 Servers in `~/.claude.json` are not changed unless you close Claude Code and add `--config ~/.claude.json`.
 
-If you edit a config by hand, use full paths. On Windows, write them with `/`, as in `C:/code/project`. Wrap each server separately.
+If you edit a config by hand, use full paths. On Windows, write them with `/`, as in `C:/code/project`. A server file in the current folder needs `./` before its name. Wrap each server separately.
 
 ### Update
 
