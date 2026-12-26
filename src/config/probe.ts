@@ -74,7 +74,12 @@ class Client {
 
 /** Starts a server exactly as its client would, and says how many tools it has. Calls none of them. */
 export async function listTools({ command, args, env, cwd }: Server): Promise<string> {
-  const child = startServer(command, args, { env: { ...process.env, ...env }, cwd, stderr: "pipe" });
+  let child;
+  try {
+    child = startServer(command, args, { env: { ...process.env, ...env }, cwd, stderr: "pipe" });
+  } catch (error) {
+    throw new Error(`it did not start: ${(error as Error).message}`);
+  }
   let stderr = "";
   child.stderr!.on("data", (chunk) => (stderr = (stderr + chunk).slice(-4_000)));
   const lastWords = () => stderr.trim().split("\n").at(-1)?.trim().slice(0, 300);

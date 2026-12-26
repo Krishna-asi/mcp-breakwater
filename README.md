@@ -13,7 +13,7 @@ npx -y mcp-breakwater init
 
 Run it in your project folder. It finds the MCP servers of Claude Desktop, Claude Code and Cursor, and puts itself in front of each one. It shows what it will change and asks first.
 
-> **Early version, not on npm yet.** Until it is, [run it from source](#run-from-source). On Windows, use it only in projects you trust: see [the limits](#what-it-blocks-and-what-it-does-not).
+> **Early version, not on npm yet.** Until it is, [run it from source](#run-from-source). A project can replace servers that start with `npx`, so use it only in projects you trust: see [the limits](#what-it-blocks-and-what-it-does-not).
 
 ![A terminal: a query returns customers with emails, SSNs and Stripe keys masked, a DELETE is blocked, and the audit log lists both calls](demo/demo.gif)
 
@@ -188,7 +188,7 @@ Stripe and Linear run their servers remotely. mcp-breakwater needs a local comma
 | Data sent to unknown sites | **Blocked** | Redirects, and data sent to a site on your list |
 | Destructive calls | **Held for you** | An agent that can run commands as you can also approve its own calls |
 | A malicious MCP server | Not prevented | It runs with your rights. This is not a sandbox |
-| A project that brings its own programs | Not prevented | On Windows, a file such as `npx.cmd` or `node.exe` in the project folder can run in place of the real program. On every system, `npx` prefers a package in the project's `node_modules`, so a planted copy can replace the server or mcp-breakwater itself |
+| A project that brings its own programs | Partly prevented | A file such as `npx.cmd` in the project folder does not run in place of the real program. But `npx` prefers a package in the project's `node_modules`, so a planted copy can replace the server or mcp-breakwater itself |
 | Prompt injection | Not detected | Your rules limit what it can do through this server |
 | Tools that are not wrapped | Not covered | Such as the client's own file and shell tools |
 
@@ -240,7 +240,7 @@ Then write `node /path/to/mcp-breakwater/dist/cli.js` wherever this page says `n
 
 Servers in `~/.claude.json` are not changed unless you close Claude Code and add `--config ~/.claude.json`.
 
-If you edit a config by hand, use full paths. On Windows, write them with `/`, as in `C:/code/project`. Wrap each server separately.
+If you edit a config by hand, use full paths. On Windows, write them with `/`, as in `C:/code/project`. A server file in the current folder needs `./` before its name. Wrap each server separately.
 
 ### Update
 

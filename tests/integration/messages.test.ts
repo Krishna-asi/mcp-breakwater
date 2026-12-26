@@ -137,11 +137,8 @@ describe("a server that does not run", () => {
   const start = (...command: string[]) => run(["--preset", "pii-only", "--", ...command]);
 
   it("because there is no such command", () => {
-    const fix = "check the spelling, or use the full path. Desktop apps may not see the PATH of your terminal";
-    const { status, stdout, stderr } = start("no-such-command");
-    expect({ status, stdout }).toEqual({ status: 1, stdout: "" });
-    // On Windows, cmd.exe adds a line of its own before it.
-    expect(stderr.endsWith(problem('Could not start "no-such-command" (ENOENT)', fix))).toBe(true);
+    const fix = `check the spelling, or use the full path${isWindows ? ", or put ./ before the name of a file in this folder" : ""}. Desktop apps may not see the PATH of your terminal`;
+    expect(start("no-such-command")).toEqual({ status: 1, stdout: "", stderr: problem('Could not start "no-such-command" (ENOENT)', fix) });
   });
 
   // Windows decides by the name of a file whether it can run.

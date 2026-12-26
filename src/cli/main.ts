@@ -270,7 +270,7 @@ async function main(argv: string[]): Promise<number> {
     const fix =
       code === "EACCES"
         ? "make the file executable, or start it with its program, such as node server.js"
-        : "check the spelling, or use the full path. Desktop apps may not see the PATH of your terminal";
+        : `check the spelling, or use the full path${process.platform === "win32" ? ", or put ./ before the name of a file in this folder" : ""}. Desktop apps may not see the PATH of your terminal`;
     log(problem(`Could not start "${command}" (${code ?? "unknown error"})`, fix));
     return 1;
   }

@@ -73,6 +73,8 @@ In a client config, the proxy goes in front of the server's own command, which d
 
 **Number safety.** Redaction edits only the matching values in the original text. It does not re-serialize the message, which would corrupt integers above 2^53.
 
+**Starting the server.** A command without a slash is looked up only on PATH, also on Windows, where programs are usually looked up in the current folder first. That folder is often a project, whose `npx.cmd` or `node.exe` could then replace the server. Relative folders on PATH are skipped. A file in the current folder needs `./` before its name. On Windows, the server also gets `NoDefaultCurrentDirectoryInExePath=1`, which sets the same rule for `cmd.exe`.
+
 **Shutdown.** When the client closes stdin, the proxy closes the server's stdin, waits, then terminates it. The proxy exits with the server's exit code. SIGINT and SIGTERM follow the same path. On Windows, a server that does not stop is ended with `taskkill`, started from the system folder by its full path. Windows looks for programs in the current folder first, so a project could otherwise supply its own.
 
 ### Failure handling in enforce mode
@@ -428,7 +430,7 @@ Raw arguments, response content and matched values are never written.
 | Agent approves its own call | **Not prevented** | An agent with shell access as the same user can read the token and approve. Do not rely on the gate against such an agent |
 | Agent edits the policy or client config | **Not prevented** | Same-user file access; protect the files with OS permissions |
 | Malicious MCP server | **Not prevented** | The server runs with your privileges and can use the network or files directly. Tool names are trusted to mean what they say |
-| A project that brings its own programs | **Not prevented** | On Windows, `npx.cmd`, `node.exe` and similar files in the folder that the client starts the proxy in run in place of the real programs. On every system, `npx` prefers a package in the project's `node_modules`, even with a pinned version, so a planted copy can replace the server or mcp-breakwater |
+| A project that brings its own programs | **Prevented** for programs in the project folder | `npx` prefers a package in the project's `node_modules`, even with a pinned version, and adds its `node_modules/.bin` to PATH, so a planted copy can replace the server or mcp-breakwater. The proxy cannot prevent this. For a project you do not trust, use full paths to installed files |
 | Prompt injection | **Not detected** | Limits what an injected instruction can do through this server only |
 | Servers or built-in tools not wrapped | **Not covered** | Each server must be wrapped |
 | Slow custom regex | **Limited** in `match.args`, where a check may take 2 seconds | Not limited in `custom_patterns`. Policy authors are trusted; patterns have a length limit |

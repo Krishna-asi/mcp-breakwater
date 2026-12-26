@@ -29,7 +29,7 @@ Current phase: **Phase 4.** All milestones are done. The package is not released
 | Suite | Now on Windows 11, Node 25.2.1 | `da42a0e` in CI, Node 20 and 22 |
 |---|---|---|
 | Unit | 867 passed | Ubuntu and macOS: 842 passed, 25 skipped. Windows: 867 passed |
-| Integration (real child processes) | 296 passed, 10 skipped | Ubuntu and macOS: 302 passed, 4 skipped. Windows: 296 passed, 10 skipped |
+| Integration (real child processes) | 306 passed, 10 skipped | Ubuntu and macOS: 302 passed, 4 skipped. Windows: 296 passed, 10 skipped |
 
 [Last CI run](https://github.com/Krishna-asi/mcp-breakwater/actions/runs/51901838426), on `da42a0e` (after M16): all six jobs passed.
 
@@ -127,8 +127,8 @@ mcp-breakwater itself comes from a registry on the same computer, because it is 
 ## Open issues
 
 - **A search in file contents can show lines of secret files in the project.** `start_search` of Desktop Commander gets only a folder, so the path check cannot exclude `.env` or `*.pem` inside it. Keys with a known format are still masked. That server can also run any command, so the path check cannot contain it anyway.
-- **On Windows, a project can replace the server's command.** If a client starts the proxy in a project folder, a file there such as `npx.cmd` is run instead of the real `npx`, because Windows looks in the current folder first. Tried with the built CLI: the proxy, `init --yes` and `doctor --yes` ran planted `npx` and `node` files. Claude Code 2.1.114 ignored them without the proxy, but a planted `npx.cmd` ran with it. A fix is being built.
-- **`npx` prefers a package in the project's `node_modules`,** even with a pinned version. A planted copy of the server ran with and without the proxy, and a planted `mcp-breakwater` ran in place of the real one. The fix above does not cover this.
+- **A project can replace a server that is started with `npx`, on any system,** because `npx` prefers a package in the project's `node_modules`, even with a pinned version. Tried on Windows: a planted copy ran with and without the proxy, and a planted `mcp-breakwater` ran in place of the real one. So a project can get around the proxy if the config uses `npx`, as the ones that `init` writes from npm do. This needs a decision.
+- **Fixed: on Windows, a file such as `npx.cmd` in the project was run instead of the real `npx`.** Claude Code 2.1.114 alone does not run it, so wrapping a server added this risk. Commands are now looked up only on PATH. Configs that name a file in the current folder now need `./` before it.
 - **A call that is still running when the proxy is killed is missing from the audit log.** Its line is written at the answer, because it counts the masked values. Writing a line before the call as well would close this gap, at the price of two lines per call.
 - **Some file paths are still masked by `high_entropy`:** relative ones with several random names, and any with a random name of 32 characters or more. The other side of the last fix: a key that contains `/` and stands directly in a full path, as in `/tmp/<key>`, is no longer masked if its parts are short.
 - **No model has used the proxy in a real client yet.** Claude Code 2.1.114 connects to the demo server through a config that `init` wrote (`claude mcp list`, on Windows), and also if the config starts the proxy with `npx`. Claude Desktop and Cursor were not tried.
