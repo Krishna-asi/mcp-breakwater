@@ -23,6 +23,7 @@
     "test": "node node_modules/vitest/vitest.mjs run",
     "test:unit": "node node_modules/vitest/vitest.mjs run --project unit",
     "test:integration": "node node_modules/vitest/vitest.mjs run --project integration",
+    "test:install": "node scripts/build.mjs && node scripts/fresh-install.mjs",
     "build": "node scripts/build.mjs",
     "bench": "node scripts/build.mjs && node scripts/bench.mjs",
     "demo": "node scripts/build.mjs && node examples/demo-sandbox/setup.mjs",

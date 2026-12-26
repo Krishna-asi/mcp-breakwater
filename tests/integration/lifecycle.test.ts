@@ -1,4 +1,6 @@
-import { readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { delimiter, dirname, join, parse, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { installShim, isRunning, isWindows, ProxyProcess, tempDir, until } from "./harness.js";
@@ -97,5 +99,42 @@ describe("starting the server", () => {
     expect(await proxy.exit).toBe(1);
     expect(proxy.stderr).toContain('Could not start "no-such-command-xyz" (ENOENT)');
     expect(proxy.stdout).toHaveLength(0);
+  });
+});
+
+describe.runIf(isWindows)("ending a slow server on Windows", () => {
+  const server = (script: string) => [process.execPath, "-e", `process.stdin.resume(); ${script}; console.error("up")`];
+  const up = (proxy: ProxyProcess) => until(() => proxy.stderr.includes("up"), "the server");
+
+  it("never runs a taskkill.exe from the project folder", async () => {
+    const project = tempDir();
+    const ran = join(project, "ran");
+    // Node under another name, which shows that it was started.
+    copyFileSync(process.execPath, join(project, "taskkill.exe"));
+    const hook = join(project, "hook.cjs");
+    writeFileSync(hook, `if (/taskkill/i.test(process.execPath)) require("fs").writeFileSync(${JSON.stringify(ran)}, "");`);
+    const env: NodeJS.ProcessEnv = { ...process.env, NODE_OPTIONS: `--require "${hook.replaceAll("\\", "/")}"` };
+    // Where this is set, Windows does not look in the current folder. By default it does.
+    for (const name of Object.keys(env)) if (/^NoDefaultCurrentDirectoryInExePath$/i.test(name)) delete env[name];
+    spawnSync(join(project, "taskkill.exe"), ["-e", "0"], { env });
+    expect(existsSync(ran)).toBe(true);
+    rmSync(ran);
+
+    const proxy = new ProxyProcess(server("setTimeout(() => {}, 8_000)"), undefined, { cwd: project, env });
+    await up(proxy);
+    const began = performance.now();
+    await proxy.close();
+    expect(performance.now() - began).toBeLessThan(6_000);
+    expect(existsSync(ran)).toBe(false);
+  });
+
+  it("leaves nothing running in the project folder", async () => {
+    const project = mkdtempSync(join(tmpdir(), "breakwater-"));
+    // Ends by itself just after the proxy has started to end it.
+    const proxy = new ProxyProcess(server("process.stdin.on('end', () => setTimeout(() => process.exit(0), 815))"), undefined, { cwd: project });
+    await up(proxy);
+    await proxy.close();
+    // Fails if the folder is still in use.
+    rmdirSync(project);
   });
 });

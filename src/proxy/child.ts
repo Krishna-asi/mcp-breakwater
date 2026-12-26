@@ -1,6 +1,7 @@
 import type { ChildProcess } from "node:child_process";
 import { spawn as spawnPlain } from "node:child_process";
 import { constants } from "node:os";
+import { join } from "node:path";
 import type { Readable, Writable } from "node:stream";
 import spawn from "cross-spawn";
 
@@ -33,7 +34,11 @@ export function killTree(child: ChildProcess, signal: "SIGTERM" | "SIGKILL"): vo
   if (isWindows) {
     // The PID may already belong to another process.
     if (child.exitCode !== null) return;
-    spawnPlain("taskkill", ["/pid", String(child.pid), "/T", "/F"], {
+    // By its full path, because Windows looks for programs in the current folder first, and a project could
+    // contain a taskkill.exe. It also runs outside that folder, which it would otherwise keep in use.
+    const system = join(process.env["SystemRoot"] ?? "C:\\Windows", "System32");
+    spawnPlain(join(system, "taskkill.exe"), ["/pid", String(child.pid), "/T", "/F"], {
+      cwd: system,
       stdio: "ignore",
       windowsHide: true,
       // Must finish even if the client kills this proxy first.

@@ -1,6 +1,6 @@
 # Progress
 
-Current phase: **Phase 3.** M1 to M10 are done, and M11 has not started. M10 has not run in CI yet. Updated 2026-12-25.
+Current phase: **Phase 3.** M1 to M11 are done, and M12 has not started. M11 has not run in CI yet. Updated 2026-12-25.
 
 ## Milestones
 
@@ -16,21 +16,23 @@ Current phase: **Phase 3.** M1 to M10 are done, and M11 has not started. M10 has
 | 2 | M7: setup commands | Done 2026-12-25 |
 | 2 | M8: benchmarks | Done 2026-12-25 |
 | 3 | M9: demo sandbox | Done 2026-12-25 |
-| 3 | M10: error messages and differences between systems | Done 2026-12-25, waiting for approval |
-| 3 | M11: automated check that a fresh install takes under 60 seconds | Next |
-| 4 | M12 to M14 | Not started, except the CI workflow, which was added early |
+| 3 | M10: error messages and differences between systems | Done 2026-12-25 |
+| 3 | M11: automated check that a fresh install takes under 60 seconds | Done 2026-12-25, waiting for approval |
+| 4 | M12 to M14 | Next, except the CI workflow, which was added early |
 | 5 | M15, M16 | Not started |
 
 ## Tests
 
-| Suite | M10 on Windows 11, Node 25.2.1 | M9 in CI, Node 20 and 22 |
+| Suite | M11 on Windows 11, Node 25.2.1 | M10 in CI, Node 20 and 22 |
 |---|---|---|
 | Unit | 810 passed | Ubuntu and macOS: 785 passed, 25 skipped. Windows: 810 passed |
-| Integration (real child processes) | 269 passed, 10 skipped | Ubuntu and macOS: 240 passed, 2 skipped. Windows: 233 passed, 9 skipped |
+| Integration (real child processes) | 271 passed, 10 skipped | Ubuntu and macOS: 277 passed, 2 skipped. Windows: 269 passed, 10 skipped |
 
-[Last CI run](https://github.com/Krishna-asi/mcp-breakwater/actions/runs/51861925205), on `39f6db3` (M9): all six jobs passed.
+[Last CI run](https://github.com/Krishna-asi/mcp-breakwater/actions/runs/51863296275), on `0959df2` (M10): all six jobs passed.
 
 [The first CI run of M5](https://github.com/Krishna-asi/mcp-breakwater/actions/runs/51850821858), on `e1f3fc8`, passed on Ubuntu and macOS and failed on Windows. It found a real bug: the proxy crashed if `approve` asked about a call at the moment it was decided. This is fixed and has its own test.
+
+M11 looked for flaky tests. On Windows, all tests ran four times in a row without a failure, and before the fix below four times as well. With two full runs at the same time, up to 6 tests failed. That showed a real bug: the `taskkill` that ends a slow server ran in the project folder and could keep it in use after the proxy had ended. It was also looked up in that folder first, so a project could supply its own. Both are fixed and tested. Two tests of `init` also took longer than 15 s then, which was only the load.
 
 The 10 tests skipped on Windows cover SIGTERM, SIGINT and SIGHUP, which it does not have, file permissions and links, a server file that is not executable, and the questions of `approve` and `wrap` in a real terminal. `approve` and `init` were tried by hand on Windows, in a pseudo-terminal. Ubuntu and macOS skip 25 unit tests about Windows drives and file names, and two integration tests: one about Windows short names, and one about where Windows keeps the settings of Claude Desktop.
 
@@ -96,14 +98,25 @@ Loading the SQL parsers adds about 40 ms at startup, and the first SQL call take
 
 `init` took 4.3 s on Windows with one server that `npx` had in its cache.
 
-Startup, measured once: the config in SPEC.md section 3 took 4.7 s to the first reply through the real `npx` on Windows, with an empty npm cache and both packages served by a registry on the same computer.
+`npm run test:install` does what a new user does, with the real `npx`, an empty npm cache and a server from npm. It fails if that takes over 60 seconds. On Windows:
+
+| Step | Time |
+|---|---|
+| `npx -y mcp-breakwater init` | 9.6 s |
+| Client start, a masked response and a blocked call | 3.8 s |
+| **From nothing to protected** | **13.5 s** |
+| The config in SPEC.md section 3, to the first blocked call | 7.0 s |
+
+mcp-breakwater itself comes from a registry on the same computer, because it is not on npm yet. No setup step had to be cut.
 
 ## Open issues
 
+- **On Windows, a project can replace the server's command.** If a client starts the proxy in a project folder, a file there such as `npx.cmd` is run instead of the real `npx`, because Windows looks in the current folder first. Read in the code of `cross-spawn` and `which`, not tried. Proposal: look only on PATH, unless the command contains a slash. This needs a decision, because it could break configs that name a file in the project without its folder.
 - **A call that is still running when the proxy is killed is missing from the audit log.** Its line is written at the answer, because it counts the masked values. Writing a line before the call as well would close this gap, at the price of two lines per call.
 - **Some file paths are masked by `high_entropy`.** A file directly in a macOS temp folder can come back as `/var/folders/td/[REDACTED:HIGH_ENTROPY]/received`, so the model cannot open it. Found in CI. Proposal: check each part of a path on its own.
 - **No model has used the proxy in a real client yet.** Claude Code 2.1.114 connects to the demo server through a config that `init` wrote (`claude mcp list`, on Windows), and also if the config starts the proxy with `npx`. Claude Desktop and Cursor were not tried.
 - Servers in `~/.claude.json` are not wrapped by `init`. Many Claude Code users have theirs there, since `claude mcp add --scope user` and the default local scope use that file. `init` stops with a hint if it finds no others.
+- `npm run test:install` needs npm and its registry to be reachable, so an outage there fails CI.
 - Until the package is on npm, configs point to the folder of the local build and to the version of Node that ran `init`. Moving or updating either breaks them, until `wrap --undo` and `wrap` are run again.
 - The audit log grows without limit. It can be moved or deleted at any time.
 - **Few clients show the hint to run `approve`.** The proxy can only write it to stderr. The model does get it, in the error after a timeout.
@@ -119,11 +132,6 @@ Startup, measured once: the config in SPEC.md section 3 took 4.7 s to the first 
 - `package.json` is marked `private` to prevent an accidental publish. Remove at release.
 
 ## For later milestones
-
-**M11**
-
-- Install into a clean folder with a script, and cut every setup step that pushes the time to first protection past 60 seconds. Phase 3 ends when this passes and no test is flaky.
-- Run the config in SPEC.md section 3 through the real `npx` in CI. In M2 this was checked by hand on Windows only.
 
 **M12**
 

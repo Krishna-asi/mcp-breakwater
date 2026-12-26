@@ -73,7 +73,7 @@ In a client config, the proxy goes in front of the server's own command, which d
 
 **Number safety.** Redaction edits only the matching values in the original text. It does not re-serialize the message, which would corrupt integers above 2^53.
 
-**Shutdown.** When the client closes stdin, the proxy closes the server's stdin, waits, then terminates it. The proxy exits with the server's exit code. SIGINT and SIGTERM follow the same path.
+**Shutdown.** When the client closes stdin, the proxy closes the server's stdin, waits, then terminates it. The proxy exits with the server's exit code. SIGINT and SIGTERM follow the same path. On Windows, a server that does not stop is ended with `taskkill`, started from the system folder by its full path. Windows looks for programs in the current folder first, so a project could otherwise supply its own.
 
 ### Failure handling in enforce mode
 
@@ -434,7 +434,7 @@ Raw arguments, response content and matched values are never written.
 
 ## 11. CLI
 
-First run, target under 60 seconds:
+First run, target under 60 seconds from an empty npm cache to the first protected call. `npm run test:install` checks it, also in CI:
 
 ```
 $ npx -y mcp-breakwater init

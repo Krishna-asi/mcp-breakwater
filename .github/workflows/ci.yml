@@ -36,3 +36,5 @@ jobs:
       - run: npm run typecheck
       - run: npm run test:unit
       - run: npm run test:integration
+      # Last, because it is the only one that needs npm to be reachable.
+      - run: npm run test:install

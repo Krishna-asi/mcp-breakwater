@@ -238,6 +238,7 @@ Run `audit --blocked` to see all of them.
 ```sh
 npm run typecheck
 npm test
+npm run test:install # Checks a fresh install through npx. Needs the network
 ```
 
 To report a vulnerability, see [SECURITY.md](SECURITY.md).
