@@ -26,12 +26,12 @@ Current phase: **Phase 4.** All milestones are done. The package is not released
 
 ## Tests
 
-| Suite | Now on Windows 11, Node 25.2.1 | `5f2ca5e` in CI, Node 20 and 22 |
+| Suite | Now on Windows 11, Node 25.2.1 | `da42a0e` in CI, Node 20 and 22 |
 |---|---|---|
 | Unit | 867 passed | Ubuntu and macOS: 842 passed, 25 skipped. Windows: 867 passed |
 | Integration (real child processes) | 296 passed, 10 skipped | Ubuntu and macOS: 302 passed, 4 skipped. Windows: 296 passed, 10 skipped |
 
-[Last CI run](https://github.com/Krishna-asi/mcp-breakwater/actions/runs/51884884233), on `5f2ca5e` (after M16): all six jobs passed.
+[Last CI run](https://github.com/Krishna-asi/mcp-breakwater/actions/runs/51901838426), on `da42a0e` (after M16): all six jobs passed.
 
 [The first CI run of M5](https://github.com/Krishna-asi/mcp-breakwater/actions/runs/51850821858), on `e1f3fc8`, passed on Ubuntu and macOS and failed on Windows. It found a real bug: the proxy crashed if `approve` asked about a call at the moment it was decided. This is fixed and has its own test.
 
@@ -122,7 +122,7 @@ Loading the SQL parsers adds about 40 ms at startup, and the first SQL call take
 | **From nothing to protected** | **13.5 s** |
 | The config in SPEC.md section 3, to the first blocked call | 7.0 s |
 
-mcp-breakwater itself comes from a registry on the same computer, because it is not on npm yet. No setup step had to be cut. In CI, from nothing to protected took 4 s on macOS, 6 to 11 s on Ubuntu, and 13 to 16 s on Windows. Windows took 35 to 53 s until the check moved from the runner's slow `C:` drive to `D:`. Most of the time is npm downloading the example server, which takes 8 to 11 s there without mcp-breakwater.
+mcp-breakwater itself comes from a registry on the same computer, because it is not on npm yet. No setup step had to be cut. In CI, from nothing to protected took 4 s on macOS, 6 to 11 s on Ubuntu, and 10 to 18 s on Windows. Windows took 35 to 53 s until the check moved from the runner's slow `C:` drive to `D:`. Most of the time is npm downloading the example server, which takes 8 to 11 s there without mcp-breakwater.
 
 ## Open issues
 
