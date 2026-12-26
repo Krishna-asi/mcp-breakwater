@@ -247,7 +247,9 @@ describe("a log that cannot be written", () => {
     proxy.write('{"jsonrpc":"2.0","id":4,"method":"tools/list"}\n');
     expect(await proxy.reply(4)).toHaveProperty("result");
     expect(received()).toHaveLength(3);
-    expect(proxy.stderr.split("Cannot write the audit log")).toHaveLength(2);
+    const reports = () => proxy.stderr.split("Cannot write the audit log").length - 1;
+    await until(() => reports() > 0, "the report on stderr");
+    expect(reports()).toBe(1);
 
     rmSync(log, { recursive: true });
     // Its own line is the first that can be written again.
@@ -288,6 +290,7 @@ describe("a log that cannot be written", () => {
       proxy.write(call(id, "fetch"));
       expect(await proxy.reply(id)).toHaveProperty("result");
     }
+    await proxy.close();
     expect(proxy.stderr).toContain("Calls are missing from it.");
   });
 });

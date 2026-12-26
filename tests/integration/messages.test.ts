@@ -55,14 +55,16 @@ rules:
     writeFileSync(join(folder, "policy.yaml"), POLICY);
     const proxy = new ProxyProcess([process.execPath, MOCK_SERVER], ["--policy", join(folder, "policy.yaml")], { cwd: folder });
     for (const [i, [request]] of cases.entries()) proxy.write(`${JSON.stringify({ jsonrpc: "2.0", id: i + 1, ...request })}\n`);
+    const messages: string[] = [];
     for (const [i, [, expected]] of cases.entries()) {
       const { message } = (await proxy.reply(i + 1)).error;
+      messages.push(message);
       expect(message).toContain(expected);
       expect(message).toMatch(ONE_LINE);
-      expect(proxy.stderr).toContain(`[mcp-breakwater] ${message}\n`);
     }
-    expect((proxy.stdout.toString() + proxy.stderr).toLowerCase()).not.toContain(S);
     await proxy.close();
+    for (const message of messages) expect(proxy.stderr).toContain(`[mcp-breakwater] ${message}\n`);
+    expect((proxy.stdout.toString() + proxy.stderr).toLowerCase()).not.toContain(S);
   });
 
   it("that waited too long says how to approve the next one", async () => {

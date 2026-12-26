@@ -91,6 +91,7 @@ describe("masking", () => {
   it("still lets the server's stdout hold nothing but messages", async () => {
     const { proxy, send } = start();
     expect(await send("Listening as jane@example.com\n")).toBe("");
+    await proxy.close();
     expect(proxy.stderr).toContain("Dropped 29 bytes");
     expect(proxy.stderr).not.toContain("jane");
   });
@@ -153,6 +154,7 @@ describe("a message that cannot be masked", () => {
     await until(() => errors().length > 0, "the server to receive the error");
     expect(errors()).toEqual([error('"mine"')]);
 
+    await proxy.close();
     expect(proxy.stderr.match(/Withheld a server message/g)).toHaveLength(4);
     expect(proxy.stderr + proxy.stdout).not.toMatch(/secret-value|jane|xxx/);
   });

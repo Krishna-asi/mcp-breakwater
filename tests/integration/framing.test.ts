@@ -62,6 +62,7 @@ describe("client to server", () => {
       [3, -32600],
       [4, undefined],
     ]);
+    await proxy.close();
     expect(proxy.stdout.toString() + proxy.stderr).not.toContain("secret-value");
   });
 });
@@ -87,6 +88,7 @@ describe("server to client", () => {
     proxy.write(`{"jsonrpc":"2.0","id":1,"method":"raw","params":{"base64":"${Buffer.from(noise).toString("base64")}"}}\n`);
     await proxy.request(2, "echo");
     expect(proxy.messages().map((message) => message.id)).toEqual([2]);
+    await proxy.close();
     expect(proxy.stderr).toContain("Dropped 29 bytes");
     expect(proxy.stderr).not.toContain("secret-value");
   });

@@ -136,6 +136,7 @@ describe("sql_readonly_ast on a real database", () => {
     expect(await call("query", { sql: { text: "SELECT 1" } })).toMatchObject(denial("sql", "invalid_argument"));
     expect(received()).toEqual([]);
     expect(users()).toEqual(before);
+    await proxy.close();
     expect(proxy.stderr).not.toContain("users");
   });
 
@@ -249,6 +250,7 @@ describe("other rules", () => {
       expect(await call("send", args)).toMatchObject(denial("send", "secret_in_arguments"));
     }
     expect(received()).toHaveLength(1);
+    await proxy.close();
     for (const key of [keys.github, keys.anthropic, keys.stripe, keys.aws]) expect(proxy.stdout + proxy.stderr).not.toContain(key);
   });
 

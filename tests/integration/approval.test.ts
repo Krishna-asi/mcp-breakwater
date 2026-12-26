@@ -120,6 +120,7 @@ describe("a call that needs approval", () => {
     expect(Date.now() - started).toBeGreaterThan(900);
     expect(reply).toMatchObject(refused("ask", "approval_timeout"));
     expect(reply.error.message).toContain('"mcp-breakwater approve"');
+    await proxy.close();
     expect(proxy.stdout + proxy.stderr).not.toContain("hunter2");
     expect(received()).toEqual([]);
     expect(files()).toEqual([]);

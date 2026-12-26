@@ -436,6 +436,7 @@ describe("defaults.action", () => {
     });
     expect(proxy.messages().slice(0, 3)).toEqual([denied(1, "tool"), denied(2, "resource"), denied("three", "tool")]);
     expect(received()).toEqual([echo(4)]);
+    await proxy.close();
     expect(proxy.stdout + proxy.stderr).not.toContain("secret-value");
   });
 
@@ -479,6 +480,7 @@ describe("defaults.action", () => {
     await proxy.reply(3);
     expect(received()).toEqual([call(1), read(2), echo(3)]);
     expect(proxy.messages()).toHaveLength(1);
+    await proxy.close();
     expect(proxy.stderr).toContain("Warning: observe mode protects nothing");
   });
 
@@ -487,6 +489,7 @@ describe("defaults.action", () => {
     proxy.write(`${call(1)}\n${echo(2)}\n`);
     await proxy.reply(2);
     expect(received()).toEqual([echo(2)]);
+    await proxy.close();
     expect(proxy.stderr).not.toContain("observe");
   });
 });

@@ -41,6 +41,7 @@ export function linkFolder(target: string, path: string): void {
 export class ProxyProcess {
   readonly process: ChildProcess;
   readonly exit: Promise<number | null>;
+  /** A separate pipe, so a line can arrive after the reply it belongs to. Close the proxy before checking it. */
   stderr = "";
   readonly #chunks: Buffer[] = [];
   readonly #messages: any[] = [];
