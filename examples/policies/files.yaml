@@ -1,0 +1,20 @@
+version: "1"
+defaults:
+  action: deny
+rules:
+  - id: project-only
+    match:
+      tools:
+        [read_file, read_text_file, read_media_file, read_multiple_files, get_file_info, search_files,
+         list_directory, list_directory_with_sizes, directory_tree,
+         write_file, append_file, edit_file, create_directory, move_file, copy_file, delete_file, delete_directory]
+    constraints:
+      path_jail:
+        arg_field: [path, paths, source, destination]
+        allowed_roots: ["./"] # the folder of this file
+        deny_globs: ["**/.env*", "**/.ssh/**", "**/.aws/**", "**/*.pem", "**/*.key"]
+    action: allow
+  - id: ask-before-deleting
+    match:
+      tools: ["delete_*"]
+    action: require_approval

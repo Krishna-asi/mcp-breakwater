@@ -1,0 +1,17 @@
+version: "1"
+defaults:
+  action: deny # also browser_click and browser_type, which could send data anywhere
+rules:
+  - id: known-sites
+    match:
+      tools: [fetch, browser_navigate]
+    constraints:
+      url_allowlist:
+        arg_field: url
+        allowed_domains: [docs.github.com, "*.python.org"]
+      block_secrets: true # denies the call if any argument holds an API key or a token
+    action: allow
+  - id: look-at-page
+    match:
+      tools: [browser_snapshot]
+    action: allow

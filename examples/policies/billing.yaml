@@ -1,0 +1,16 @@
+version: "1"
+defaults:
+  action: deny # create_refund, cancel_subscription, send_money and all others
+rules:
+  - id: billing-reads
+    match:
+      tools: [stripe_api_read, stripe_api_search, stripe_api_details, search_stripe_documentation]
+    action: allow
+  - id: no-billing-writes # Stripe's server makes refunds and cancellations with this one tool
+    match:
+      tools: [stripe_api_write]
+    action: deny
+egress_redaction:
+  custom_patterns:
+    - id: customer_id
+      regex: '\bcus_[A-Za-z0-9]{8,}\b'

@@ -1,0 +1,14 @@
+version: "1"
+defaults:
+  action: require_approval # merge_pull_request, delete_*, slack_post_message and all others
+  approval_timeout_seconds: 60
+rules:
+  - id: reading
+    match:
+      tools:
+        # GitHub and Linear
+        ["get_*", "list_*", "search_*", issue_read, pull_request_read,
+        # Slack
+         slack_list_channels, "slack_get_*", channels_list, users_search,
+         conversations_history, conversations_replies, conversations_search_messages]
+    action: allow

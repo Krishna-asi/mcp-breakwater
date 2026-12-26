@@ -1,6 +1,6 @@
 # Progress
 
-Current phase: **Phase 3.** M1 to M11 are done, and M12 has not started. M11 has not run in CI yet. Updated 2026-12-25.
+Current phase: **Phase 4.** M1 to M12 are done, and M13 has not started. M12 has not run in CI yet. Updated 2026-12-25.
 
 ## Milestones
 
@@ -17,18 +17,20 @@ Current phase: **Phase 3.** M1 to M11 are done, and M12 has not started. M11 has
 | 2 | M8: benchmarks | Done 2026-12-25 |
 | 3 | M9: demo sandbox | Done 2026-12-25 |
 | 3 | M10: error messages and differences between systems | Done 2026-12-25 |
-| 3 | M11: automated check that a fresh install takes under 60 seconds | Done 2026-12-25, waiting for approval |
-| 4 | M12 to M14 | Next, except the CI workflow, which was added early |
+| 3 | M11: automated check that a fresh install takes under 60 seconds | Done 2026-12-25 |
+| 4 | M12: README with six use cases | Done 2026-12-25, waiting for approval |
+| 4 | M13: demo recording | Next |
+| 4 | M14: guide for contributors, CI, first issues | Not started, except the CI workflow, which was added early |
 | 5 | M15, M16 | Not started |
 
 ## Tests
 
-| Suite | M11 on Windows 11, Node 25.2.1 | M10 in CI, Node 20 and 22 |
+| Suite | M12 on Windows 11, Node 25.2.1 | M11 in CI, Node 20 and 22 |
 |---|---|---|
 | Unit | 810 passed | Ubuntu and macOS: 785 passed, 25 skipped. Windows: 810 passed |
-| Integration (real child processes) | 271 passed, 10 skipped | Ubuntu and macOS: 277 passed, 2 skipped. Windows: 269 passed, 10 skipped |
+| Integration (real child processes) | 284 passed, 10 skipped | Ubuntu and macOS: 277 passed, 4 skipped. Windows: 271 passed, 10 skipped |
 
-[Last CI run](https://github.com/Krishna-asi/mcp-breakwater/actions/runs/51863296275), on `0959df2` (M10): all six jobs passed.
+[Last CI run](https://github.com/Krishna-asi/mcp-breakwater/actions/runs/51871418629), on `359236b` (M11): all six jobs passed.
 
 [The first CI run of M5](https://github.com/Krishna-asi/mcp-breakwater/actions/runs/51850821858), on `e1f3fc8`, passed on Ubuntu and macOS and failed on Windows. It found a real bug: the proxy crashed if `approve` asked about a call at the moment it was decided. This is fixed and has its own test.
 
@@ -37,6 +39,8 @@ M11 looked for flaky tests. On Windows, all tests ran four times in a row withou
 The 10 tests skipped on Windows cover SIGTERM, SIGINT and SIGHUP, which it does not have, file permissions and links, a server file that is not executable, and the questions of `approve` and `wrap` in a real terminal. `approve` and `init` were tried by hand on Windows, in a pseudo-terminal. Ubuntu and macOS skip 25 unit tests about Windows drives and file names, and two integration tests: one about Windows short names, and one about where Windows keeps the settings of Claude Desktop.
 
 To test the tests, the code was changed in one place at a time, for example by removing a check. In M2, the tests noticed 63 of 64 changes, and the last one now has its own tests. In M3, they noticed 211 of 213, and the others make no difference for realistic input. In M4, the unit tests noticed 57 of 61. One of the others has its own test since. The rest are second checks of something that is denied anyway, at least on Windows. In M5, they noticed 13 of 14. With the last one, held calls are still denied when the client leaves, only a little later. In M6, they noticed 16 of 17. The last one only saves memory. In M7, they noticed 17 of 19, and the other two now have tests. An intermittent failure also showed that `doctor` could call a good setup broken, in 3 of 190 runs. Its test secrets are now the same every time. In M8, they noticed all 5 changes to the faster masking code, which is also compared with the regex that it replaced on 50,000 texts.
+
+M12 runs each policy in `examples/policies` in front of a real server, and checks that the README shows the same files. The tests noticed all 14 ways in which these policies were weakened. The tool names come from the documentation of the servers in December 2026: DBHub, filesystem, GitHub, Slack, fetch, Playwright and Stripe. The policies were not tried with those servers themselves.
 
 M10 checks the messages by causing each problem in the built CLI, such as 23 kinds of blocked calls. The packed package is also started by the real `npx`, offline and with an empty cache, from a folder with a space and an accent in its name.
 
@@ -107,10 +111,11 @@ Loading the SQL parsers adds about 40 ms at startup, and the first SQL call take
 | **From nothing to protected** | **13.5 s** |
 | The config in SPEC.md section 3, to the first blocked call | 7.0 s |
 
-mcp-breakwater itself comes from a registry on the same computer, because it is not on npm yet. No setup step had to be cut.
+mcp-breakwater itself comes from a registry on the same computer, because it is not on npm yet. No setup step had to be cut. In CI, from nothing to protected took 4 s on macOS, 10 to 11 s on Ubuntu, and 38 to 43 s on Windows.
 
 ## Open issues
 
+- **The fresh install has little room on Windows in CI:** 43 of 60 seconds. If the check starts to fail there without a change, the cause may be only a slow machine.
 - **On Windows, a project can replace the server's command.** If a client starts the proxy in a project folder, a file there such as `npx.cmd` is run instead of the real `npx`, because Windows looks in the current folder first. Read in the code of `cross-spawn` and `which`, not tried. Proposal: look only on PATH, unless the command contains a slash. This needs a decision, because it could break configs that name a file in the project without its folder.
 - **A call that is still running when the proxy is killed is missing from the audit log.** Its line is written at the answer, because it counts the masked values. Writing a line before the call as well would close this gap, at the price of two lines per call.
 - **Some file paths are masked by `high_entropy`.** A file directly in a macOS temp folder can come back as `/var/folders/td/[REDACTED:HIGH_ENTROPY]/received`, so the model cannot open it. Found in CI. Proposal: check each part of a path on its own.
@@ -133,9 +138,14 @@ mcp-breakwater itself comes from a registry on the same computer, because it is 
 
 ## For later milestones
 
-**M12**
+**M13**
 
-- Open the README with that config. Its server is archived on npm ("no security guarantees"). Going by its code, `COMMIT; DROP TABLE users;` escapes its read-only transaction. That shows why the SQL check matters, but new users would install an unmaintained package. Its name says prod and its address says staging.
+- Record the demo, and put it in the README in place of the text example at the top.
+
+**Before the release**
+
+- The README opens with `npx -y mcp-breakwater init`, which works only once the package is on npm. Then remove the note below it and the section "Run from source".
+- The config in SPEC.md section 3 still uses `@modelcontextprotocol/server-postgres`, which is archived. The README uses DBHub, which is maintained.
 
 ## Notes
 

@@ -1,0 +1,16 @@
+version: "1"
+defaults:
+  action: deny # for every tool that is not listed here
+rules:
+  - id: read-only-sql
+    match:
+      tools: [execute_sql, query, read_query]
+    constraints:
+      sql_readonly_ast:
+        arg_field: [sql, query]
+        dialect: postgresql # or mysql, sqlite
+    action: allow
+  - id: schema
+    match:
+      tools: [search_objects, list_tables, describe_table]
+    action: allow

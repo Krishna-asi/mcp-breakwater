@@ -21,13 +21,17 @@ const tools = {
   write_file: ({ path, content }) => writeFileSync(path, content) ?? "done",
   fetch: ({ url }) => `fetched ${url}`,
   send: () => "sent",
+  execute_sql: (args) => tools.query(args),
 };
+
+/** Stands in for any other tool. */
+const echo = (args) => ({ ran: args });
 
 function answer({ method, params }) {
   if (method === "resources/read") return { contents: [{ uri: params.uri, text: readFileSync(fileURLToPath(params.uri), "utf8") }] };
   if (method !== "tools/call") return {};
   const { name, arguments: args } = params;
-  return { content: [{ type: "text", text: JSON.stringify(tools[name.toLowerCase()](args)) }] };
+  return { content: [{ type: "text", text: JSON.stringify((tools[name.toLowerCase()] ?? echo)(args)) }] };
 }
 
 let pending = Buffer.alloc(0);

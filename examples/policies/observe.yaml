@@ -1,0 +1,3 @@
+version: "1"
+extends: strict-readonly
+mode: observe # blocks and masks nothing. Remove this line to protect

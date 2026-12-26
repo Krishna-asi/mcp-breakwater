@@ -1,22 +1,218 @@
 # mcp-breakwater
 
-A local proxy that sits between an AI client, such as Claude or Cursor, and an MCP server. It checks every tool call before the server sees it, and masks personal data and secrets in what comes back before the model sees it.
+**A local firewall for MCP servers: it blocks dangerous tool calls and masks personal data and keys before the model sees them.**
 
-- **Blocks risky calls.** SQL that writes, files outside your project, secret files, and web addresses you have not allowed.
-- **Asks you first.** Calls such as `delete_*` can wait until you approve them in a terminal.
-- **Masks responses.** Emails, phone numbers, SSNs, card numbers, API keys, private keys and more become tags such as `[REDACTED:EMAIL]`.
-- **Keeps a log.** Every call and what happened to it, without its arguments or response.
-- **Predictable.** Decisions come from parsers, patterns and your rules. It makes no LLM calls and no network calls of its own.
+[![CI](https://github.com/Krishna-asi/mcp-breakwater/actions/workflows/ci.yml/badge.svg)](https://github.com/Krishna-asi/mcp-breakwater/actions/workflows/ci.yml)
+[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+
+```sh
+npx -y mcp-breakwater init
+```
+
+Run it in your project folder. It finds the MCP servers of Claude Desktop, Claude Code and Cursor, and puts itself in front of each one. It shows what it will change and asks first.
+
+> **Not on npm yet.** Until it is, [run it from source](#run-from-source).
+
+<!-- M13: the 15-second terminal GIF goes here and replaces the text below. -->
+
+```
+Agent:  SELECT name, email, ssn, card FROM customers LIMIT 1
+Gets:   [{"name":"Ana Silva","email":"[REDACTED:EMAIL]","ssn":"[REDACTED:SSN]","card":"[REDACTED:CREDIT_CARD]"}]
+
+Agent:  DELETE FROM customers
+Gets:   Blocked by mcp-breakwater rule 'dev-safe/sql': sql: DELETE is not allowed, only SELECT.
+```
+
+- **No LLM and no cloud.** Parsers, patterns and your rules decide, on your computer.
+- **Any local MCP server.** One line in your client's config. The server does not change.
 - **Denies when in doubt.** If a check fails or nobody answers, the call is blocked.
 
-```
-AI client  -->  mcp-breakwater: check, ask  -->  MCP server
-AI client  <--  mcp-breakwater: mask        <--  MCP server
+## Before and after
+
+```diff
+ "db": {
+   "command": "npx",
+-  "args": ["-y", "@bytebase/dbhub@latest", "--dsn", "postgresql://localhost/mydb"]
++  "args": ["-y", "mcp-breakwater", "--policy", "/path/to/database.yaml", "--",
++           "npx", "-y", "@bytebase/dbhub@latest", "--dsn", "postgresql://localhost/mydb"]
+ }
 ```
 
-> **Status: in development.** It is not on npm yet, so you run it from source. See [PROGRESS.md](PROGRESS.md).
+Everything after `--` is the server's own command. `init` makes this change for you, and `wrap --undo` takes it back.
 
-## Install
+## Use cases
+
+Each policy below is a file in [examples/policies](examples/policies), and [tests](tests/integration/examples.test.ts) run it in front of a real server. Copy one, adjust the names, and pass it with `--policy`. All of them mask personal data and keys in responses.
+
+### 1. Let an agent query your database, but not change it
+
+For Postgres, MySQL and SQLite servers, such as DBHub. A SQL parser lets only a single `SELECT` through, so comments, stacked statements and `WITH ... DELETE` do not get past it. Emails, phone numbers and SSNs in the rows are masked. [database.yaml](examples/policies/database.yaml):
+
+```yaml
+version: "1"
+defaults:
+  action: deny # for every tool that is not listed here
+rules:
+  - id: read-only-sql
+    match:
+      tools: [execute_sql, query, read_query]
+    constraints:
+      sql_readonly_ast:
+        arg_field: [sql, query]
+        dialect: postgresql # or mysql, sqlite
+    action: allow
+  - id: schema
+    match:
+      tools: [search_objects, list_tables, describe_table]
+    action: allow
+```
+
+### 2. Keep file access in the project, and away from secrets
+
+For the filesystem server. Paths are resolved first, so `../`, links and `%2e` do not help. If a key was copied into a log or a source file, it is masked. Put the policy in your project folder. [files.yaml](examples/policies/files.yaml):
+
+```yaml
+version: "1"
+defaults:
+  action: deny
+rules:
+  - id: project-only
+    match:
+      tools:
+        [read_file, read_text_file, read_media_file, read_multiple_files, get_file_info, search_files,
+         list_directory, list_directory_with_sizes, directory_tree,
+         write_file, append_file, edit_file, create_directory, move_file, copy_file, delete_file, delete_directory]
+    constraints:
+      path_jail:
+        arg_field: [path, paths, source, destination]
+        allowed_roots: ["./"] # the folder of this file
+        deny_globs: ["**/.env*", "**/.ssh/**", "**/.aws/**", "**/*.pem", "**/*.key"]
+    action: allow
+  - id: ask-before-deleting
+    match:
+      tools: ["delete_*"]
+    action: require_approval
+```
+
+### 3. Approve what others will see
+
+For GitHub, Linear and Slack servers. Reading works as usual. Everything else waits until you approve it with `npx -y mcp-breakwater approve` in a terminal, and is denied if you do not. [saas-approval.yaml](examples/policies/saas-approval.yaml):
+
+```yaml
+version: "1"
+defaults:
+  action: require_approval # merge_pull_request, delete_*, slack_post_message and all others
+  approval_timeout_seconds: 60
+rules:
+  - id: reading
+    match:
+      tools:
+        # GitHub and Linear
+        ["get_*", "list_*", "search_*", issue_read, pull_request_read,
+        # Slack
+         slack_list_channels, "slack_get_*", channels_list, users_search,
+         conversations_history, conversations_replies, conversations_search_messages]
+    action: allow
+```
+
+### 4. Limit where data can be sent
+
+For fetch and browser servers. If a web page tricks the agent into sending your data away, the request goes only to sites on your list, and not with a key in it. [web.yaml](examples/policies/web.yaml):
+
+```yaml
+version: "1"
+defaults:
+  action: deny # also browser_click and browser_type, which could send data anywhere
+rules:
+  - id: known-sites
+    match:
+      tools: [fetch, browser_navigate]
+    constraints:
+      url_allowlist:
+        arg_field: url
+        allowed_domains: [docs.github.com, "*.python.org"]
+      block_secrets: true # denies the call if any argument holds an API key or a token
+    action: allow
+  - id: look-at-page
+    match:
+      tools: [browser_snapshot]
+    action: allow
+```
+
+A page can still redirect, and a browser follows links and loads other sites by itself. This checks only the address in the call.
+
+### 5. Try it without breaking anything
+
+For servers you already use. In observe mode, every call passes, and a local log shows what would have been blocked, as `would_deny`. [observe.yaml](examples/policies/observe.yaml):
+
+```yaml
+version: "1"
+extends: strict-readonly
+mode: observe # blocks and masks nothing. Remove this line to protect
+```
+
+After a few days, run `npx -y mcp-breakwater audit --blocked`. The log has no arguments or responses, only a keyed SHA-256 hash (HMAC) of the arguments. It is append-only, but not tamper-proof: whoever can write the file can change it.
+
+### 6. Look up customers and bills, but never move money
+
+For Stripe and CRM servers. Refunds and cancellations are blocked. Card numbers, emails and customer IDs are masked. [billing.yaml](examples/policies/billing.yaml):
+
+```yaml
+version: "1"
+defaults:
+  action: deny # create_refund, cancel_subscription, send_money and all others
+rules:
+  - id: billing-reads
+    match:
+      tools: [stripe_api_read, stripe_api_search, stripe_api_details, search_stripe_documentation]
+    action: allow
+  - id: no-billing-writes # Stripe's server makes refunds and cancellations with this one tool
+    match:
+      tools: [stripe_api_write]
+    action: deny
+egress_redaction:
+  custom_patterns:
+    - id: customer_id
+      regex: '\bcus_[A-Za-z0-9]{8,}\b'
+```
+
+Names, postal addresses and the last 4 digits of a card stay visible. For another CRM, replace the tool names.
+
+Stripe and Linear run their servers remotely. mcp-breakwater needs a local command, so connect them through [mcp-remote](https://github.com/geelen/mcp-remote): put `npx -y mcp-remote https://mcp.linear.app/mcp` after the `--`.
+
+## What it blocks, and what it does not
+
+| Threat | | Limits |
+|---|---|---|
+| The model sees personal data or keys | **Masked** | Only [known formats](SPEC.md#6-egress-redaction). Not names, street addresses, most passwords, images, or encoded values |
+| SQL that writes | **Blocked** | Functions of your own that write. Use a read-only database user too. Some harmless SQL is blocked as well |
+| Files outside the project, or with secrets | **Blocked** | Paths inside other arguments, such as shell commands |
+| Data sent to unknown sites | **Blocked** | Redirects, and data sent to a site on your list |
+| Destructive calls | **Held for you** | An agent that can run commands as you can also approve its own calls |
+| A malicious MCP server | Not prevented | It runs with your rights. This is not a sandbox |
+| Prompt injection | Not detected | Your rules limit what it can do through this server |
+| Tools that are not wrapped | Not covered | Such as the client's own file and shell tools |
+
+The [full threat matrix](SPEC.md#10-threat-matrix) has the details.
+
+## Speed
+
+Time added to a whole tool call, measured between real processes on a laptop (Intel i5-8300H, Windows 11):
+
+| Call | p50 | p99 |
+|---|---|---|
+| Tool name check | 1.0 ms | 2.1 ms |
+| SQL check, one database | 1.6 ms | 2.9 ms |
+| File path check | 1.8 ms | 2.9 ms |
+| Response of 10 KB, with values to mask | 2.0 ms | 4.4 ms |
+| Response of 100 KB, with values to mask | 9.8 ms | 14.3 ms |
+| Response of 1 MB, with values to mask | 92 ms | 147 ms |
+
+These are for calls that follow each other. After a pause, the laptop slows down, and a SQL check with a preset took 6.2 ms, or 11.7 ms at p99. `npm run bench` measures it on your computer, and [PROGRESS.md](PROGRESS.md#benchmarks) has all results.
+
+## Use
+
+### Run from source
 
 You need Node.js 20 or later, on Windows, macOS or Linux.
 
@@ -25,26 +221,15 @@ git clone https://github.com/Krishna-asi/mcp-breakwater.git
 cd mcp-breakwater
 npm ci
 npm run build
-node dist/cli.js --help
 ```
 
-## Try the demo
+Then write `node /path/to/mcp-breakwater/dist/cli.js` wherever this page says `npx -y mcp-breakwater`. In a client config, that is `"command": "node"`, with the path as the first of the `args` in place of `"-y", "mcp-breakwater"`. Keep the folder where it is, because your configs point to it.
 
-```sh
-npm run demo
-```
+`npm run demo` sets up a small shop database with made-up customers, and shows the same calls with and without mcp-breakwater. You can then open it in Claude Code or Cursor: see [the demo's guide](examples/demo-sandbox/README.md). It does not change your own configs.
 
-This sets up a small shop database with made-up customers, and shows the same calls with and without mcp-breakwater. You can then open it in Claude Code or Cursor: see [the demo's guide](examples/demo-sandbox/README.md). It does not change your own configs.
+### Set up
 
-## Set up
-
-In your project folder, run:
-
-```sh
-node /path/to/mcp-breakwater/dist/cli.js init
-```
-
-It finds the MCP servers of Claude Desktop, Claude Code (`.mcp.json`) and Cursor, creates `policy.yaml`, puts the proxy in front of each server, and checks that it works. It shows what it will change and asks first. It also makes a backup of each config. Then restart your client.
+`init` creates `policy.yaml`, makes a backup of each config, and checks that everything works. Then restart your client.
 
 | Command | What it does |
 |---|---|
@@ -54,57 +239,13 @@ It finds the MCP servers of Claude Desktop, Claude Code (`.mcp.json`) and Cursor
 | `wrap --undo` | Puts your servers' own commands back |
 | `doctor` | Checks the policy, the configs and the protected servers |
 
-Keep the mcp-breakwater folder where it is, because your configs point to it. Servers in `~/.claude.json` are not changed unless you close Claude Code and add `--config ~/.claude.json`.
+Servers in `~/.claude.json` are not changed unless you close Claude Code and add `--config ~/.claude.json`.
 
-## Use
+If you edit a config by hand, use full paths. On Windows, write them with `/`, as in `C:/code/project`. Wrap each server separately.
 
-### 1. Or set it up by hand
+### Start from a preset
 
-In your client's MCP config, put mcp-breakwater before the server's own command. Everything after `--` is that command, unchanged.
-
-Before:
-
-```json
-{
-  "mcpServers": {
-    "files": {
-      "command": "npx",
-      "args": ["-y", "@modelcontextprotocol/server-filesystem", "/path/to/project"]
-    }
-  }
-}
-```
-
-After:
-
-```json
-{
-  "mcpServers": {
-    "files": {
-      "command": "node",
-      "args": [
-        "/path/to/mcp-breakwater/dist/cli.js",
-        "--policy", "/path/to/project/policy.yaml",
-        "--",
-        "npx", "-y", "@modelcontextprotocol/server-filesystem", "/path/to/project"
-      ]
-    }
-  }
-}
-```
-
-Use full paths. On Windows, write them with `/`, as in `C:/code/project`. Wrap each server separately, then restart the client.
-
-### 2. Choose a policy
-
-The config above expects this file at `/path/to/project/policy.yaml`:
-
-```yaml
-version: "1"
-extends: dev-safe
-```
-
-It builds on one of three presets:
+The `policy.yaml` from `init` builds on `dev-safe`, one of three presets:
 
 | Preset | What it does |
 |---|---|
@@ -116,12 +257,12 @@ All three mask responses. They recognize common tool names, so a server with unu
 
 Without a file, use `--preset dev-safe` in place of `--policy <file>`. The project folder is then the folder the client starts the server in. Many desktop apps do not start it in your project, so a file is safer for servers that work with files.
 
-### 3. Approve calls
+### Approve calls
 
 Keep this open in a terminal:
 
 ```sh
-node /path/to/mcp-breakwater/dist/cli.js approve
+npx -y mcp-breakwater approve
 ```
 
 It shows each waiting call, with secrets masked:
@@ -139,10 +280,10 @@ Approve this call? [y/N]
 
 Only `y` or `yes` approves, and only that one call. After 30 seconds without an answer, the call is denied.
 
-### 4. See what happened
+### See what happened
 
 ```sh
-node /path/to/mcp-breakwater/dist/cli.js audit --tail 20
+npx -y mcp-breakwater audit --tail 20
 ```
 
 ```
@@ -153,8 +294,6 @@ TIME (UTC)           ACTION    TOOL            RULE                  MASKED   MS
 ```
 
 Add `--blocked` or `--redacted` to see only those calls, or `--json` for every field. The log is in `~/.mcp-breakwater/audit.jsonl`. It has no arguments or responses, only a keyed hash of the arguments. It grows until you move or delete it, which you can do at any time.
-
-**To try a policy without blocking anything,** add `--mode observe` before the `--`. Nothing is blocked or masked, and the log shows what would have been, as `would_deny`. Do not leave it on, because it protects nothing.
 
 ## Write your own rules
 
@@ -223,16 +362,6 @@ The model gets an error that names the rule, the argument, the reason and what t
 
 Run `audit --blocked` to see all of them.
 
-## Limits
-
-- **It is not a sandbox.** It checks calls from the client. It cannot stop what the server program does by itself.
-- **Use a read-only database user too.** The SQL check cannot know every function in your database.
-- **It blocks some harmless SQL.** With a preset alone, a query must be valid and read-only in PostgreSQL, MySQL and SQLite. Naming your database helps.
-- **It does not mask everything.** Names, street addresses and most passwords have no reliable pattern.
-- **It does not detect prompt injection.**
-- **Only local servers.** It works with servers that the client starts with a command (stdio), not with remote ones over HTTP.
-- It adds a few milliseconds to each call, and more to large responses: 60 to 90 ms per MB on a laptop. `npm run bench` measures it.
-
 ## Development
 
 ```sh
@@ -241,7 +370,7 @@ npm test
 npm run test:install # Checks a fresh install through npx. Needs the network
 ```
 
-To report a vulnerability, see [SECURITY.md](SECURITY.md).
+mcp-breakwater works with servers that the client starts with a command (stdio), and speaks to nothing else. [SPEC.md](SPEC.md) describes how it works, and [PROGRESS.md](PROGRESS.md) what is done and open. To report a vulnerability, see [SECURITY.md](SECURITY.md).
 
 ## License
 
