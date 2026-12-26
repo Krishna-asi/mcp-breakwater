@@ -1,6 +1,6 @@
 # Progress
 
-Current phase: **Phase 4.** M1 to M13 are done, and M14 has not started. M13 has not run in CI yet. Updated 2026-12-25.
+Current phase: **Phase 4.** M1 to M14 are done, and M15 has not started. M14 has not run in CI yet. Updated 2026-12-25.
 
 ## Milestones
 
@@ -19,18 +19,18 @@ Current phase: **Phase 4.** M1 to M13 are done, and M14 has not started. M13 has
 | 3 | M10: error messages and differences between systems | Done 2026-12-25 |
 | 3 | M11: automated check that a fresh install takes under 60 seconds | Done 2026-12-25 |
 | 4 | M12: README with six use cases | Done 2026-12-25 |
-| 4 | M13: demo recording | Done 2026-12-25, waiting for approval |
-| 4 | M14: guide for contributors, CI, first issues | Next, except the CI workflow, which was added early |
-| 5 | M15, M16 | Not started |
+| 4 | M13: demo recording | Done 2026-12-25 |
+| 4 | M14: guide for contributors, CI, first issues | Done 2026-12-25, waiting for approval |
+| 5 | M15, M16 | Next |
 
 ## Tests
 
-| Suite | M13 on Windows 11, Node 25.2.1 | M12 in CI, Node 20 and 22 |
+| Suite | M14 on Windows 11, Node 25.2.1 | M13 in CI, Node 20 and 22 |
 |---|---|---|
-| Unit | 810 passed | Ubuntu and macOS: 785 passed, 25 skipped. Windows: 810 passed |
-| Integration (real child processes) | 285 passed, 10 skipped | Ubuntu and macOS: 290 passed, 4 skipped. Windows: 284 passed, 10 skipped |
+| Unit | 818 passed | Ubuntu and macOS: 785 passed, 25 skipped. Windows: 810 passed |
+| Integration (real child processes) | 285 passed, 10 skipped | Ubuntu and macOS: 291 passed, 4 skipped. Windows: 285 passed, 10 skipped |
 
-[Last CI run](https://github.com/Krishna-asi/mcp-breakwater/actions/runs/51872321534), on `7adee98` (M12): all six jobs passed.
+[Last CI run](https://github.com/Krishna-asi/mcp-breakwater/actions/runs/51873333997), on `a286fb9` (M13): all six jobs passed.
 
 [The first CI run of M5](https://github.com/Krishna-asi/mcp-breakwater/actions/runs/51850821858), on `e1f3fc8`, passed on Ubuntu and macOS and failed on Windows. It found a real bug: the proxy crashed if `approve` asked about a call at the moment it was decided. This is fixed and has its own test.
 
@@ -39,6 +39,8 @@ M11 looked for flaky tests. On Windows, all tests ran four times in a row withou
 The 10 tests skipped on Windows cover SIGTERM, SIGINT and SIGHUP, which it does not have, file permissions and links, a server file that is not executable, and the questions of `approve` and `wrap` in a real terminal. `approve` and `init` were tried by hand on Windows, in a pseudo-terminal. Ubuntu and macOS skip 25 unit tests about Windows drives and file names, and two integration tests: one about Windows short names, and one about where Windows keeps the settings of Claude Desktop.
 
 To test the tests, the code was changed in one place at a time, for example by removing a check. In M2, the tests noticed 63 of 64 changes, and the last one now has its own tests. In M3, they noticed 211 of 213, and the others make no difference for realistic input. In M4, the unit tests noticed 57 of 61. One of the others has its own test since. The rest are second checks of something that is denied anyway, at least on Windows. In M5, they noticed 13 of 14. With the last one, held calls are still denied when the client leaves, only a little later. In M6, they noticed 16 of 17. The last one only saves memory. In M7, they noticed 17 of 19, and the other two now have tests. An intermittent failure also showed that `doctor` could call a good setup broken, in 3 of 190 runs. Its test secrets are now the same every time. In M8, they noticed all 5 changes to the faster masking code, which is also compared with the regex that it replaced on 50,000 texts.
+
+M14 was tested by following the guide and all three issue templates in a fresh clone: a detector for Slack tokens, a new tool name in the presets, and one more PostgreSQL function. Each worked, and all tests passed. A test checks that the files, commands and code they name still exist.
 
 M13 recorded `demo/demo.gif` with VHS 2.0.1 and ffmpeg 9.1 on Windows: 14.8 s, 75 KB. A test runs the commands of the tape and checks their output. It does not notice if the GIF itself is out of date, so record it again when this output changes.
 
@@ -113,11 +115,12 @@ Loading the SQL parsers adds about 40 ms at startup, and the first SQL call take
 | **From nothing to protected** | **13.5 s** |
 | The config in SPEC.md section 3, to the first blocked call | 7.0 s |
 
-mcp-breakwater itself comes from a registry on the same computer, because it is not on npm yet. No setup step had to be cut. In CI, from nothing to protected took 4 s on macOS, 6 to 11 s on Ubuntu, and 38 to 45 s on Windows.
+mcp-breakwater itself comes from a registry on the same computer, because it is not on npm yet. No setup step had to be cut. In CI, from nothing to protected took 4 s on macOS, 6 to 11 s on Ubuntu, and 38 to 48 s on Windows.
 
 ## Open issues
 
-- **The fresh install has little room on Windows in CI:** up to 45 of 60 seconds. If the check starts to fail there without a change, the cause may be only a slow machine.
+- **`dev-safe` misses three tools of Desktop Commander:** `edit_block`, `write_pdf` and `start_search` can reach files outside the project, because the preset does not list their names. Tried with the rule engine. That server can also run any command, so the path check alone cannot contain it. Proposal: add the three names.
+- **The fresh install has little room on Windows in CI:** up to 48 of 60 seconds. If the check starts to fail there without a change, the cause may be only a slow machine.
 - **On Windows, a project can replace the server's command.** If a client starts the proxy in a project folder, a file there such as `npx.cmd` is run instead of the real `npx`, because Windows looks in the current folder first. Read in the code of `cross-spawn` and `which`, not tried. Proposal: look only on PATH, unless the command contains a slash. This needs a decision, because it could break configs that name a file in the project without its folder.
 - **A call that is still running when the proxy is killed is missing from the audit log.** Its line is written at the answer, because it counts the masked values. Writing a line before the call as well would close this gap, at the price of two lines per call.
 - **Some file paths are masked by `high_entropy`.** A file directly in a macOS temp folder can come back as `/var/folders/td/[REDACTED:HIGH_ENTROPY]/received`, so the model cannot open it. Found in CI. Proposal: check each part of a path on its own.

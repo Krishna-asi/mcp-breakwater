@@ -356,13 +356,9 @@ The model gets an error that names the rule, the argument, the reason and what t
 
 Run `audit --blocked` to see all of them.
 
-## Development
+## Contributing
 
-```sh
-npm run typecheck
-npm test
-npm run test:install # Checks a fresh install through npx. Needs the network
-```
+[CONTRIBUTING.md](CONTRIBUTING.md) explains the setup, the tests and the rules that keep this safe. [Good first issues](https://github.com/Krishna-asi/mcp-breakwater/labels/good%20first%20issue) are a place to start.
 
 mcp-breakwater works with servers that the client starts with a command (stdio), and speaks to nothing else. [SPEC.md](SPEC.md) describes how it works, and [PROGRESS.md](PROGRESS.md) what is done and open. To report a vulnerability, see [SECURITY.md](SECURITY.md).
 
