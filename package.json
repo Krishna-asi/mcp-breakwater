@@ -27,6 +27,8 @@
     "build": "node scripts/build.mjs",
     "bench": "node scripts/build.mjs && node scripts/bench.mjs",
     "demo": "node scripts/build.mjs && node examples/demo-sandbox/setup.mjs",
+    "replay": "node scripts/build.mjs && node scripts/replay.mjs",
+    "scan": "node scripts/scan.mjs",
     "prepack": "npm run build"
   },
   "keywords": [

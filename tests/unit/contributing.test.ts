@@ -9,7 +9,7 @@ const templates = readdirSync(TEMPLATES).filter((name) => name.endsWith(".md"));
 const read = (file: string) => readFileSync(file, "utf8").replaceAll("\r\n", "\n");
 const { scripts } = JSON.parse(read("package.json"));
 
-describe.each(["CONTRIBUTING.md", ...templates.map((name) => join(TEMPLATES, name))])("%s", (file) => {
+describe.each(["CONTRIBUTING.md", "PLAYBOOK.md", ...templates.map((name) => join(TEMPLATES, name))])("%s", (file) => {
   const text = read(file);
 
   it("names only files and commands that exist", () => {
@@ -19,7 +19,7 @@ describe.each(["CONTRIBUTING.md", ...templates.map((name) => join(TEMPLATES, nam
   });
 });
 
-it.each(templates)("%s can be used as a first issue", (name) => {
+it.each(templates.filter((name) => name !== "bug-report.md"))("%s can be used as a first issue", (name) => {
   const [, header] = /^---\n(.*?)\n---\n/s.exec(read(join(TEMPLATES, name)))!;
   expect(parse(header!)).toEqual({
     name: expect.stringMatching(/^Good first issue: /),
@@ -27,6 +27,13 @@ it.each(templates)("%s can be used as a first issue", (name) => {
     title: expect.stringContaining("<"),
     labels: ["good first issue", "enhancement"],
   });
+});
+
+it("the bug report asks for what replay needs", () => {
+  const example = /```json\n(.*?)```/s;
+  const shape = { server: { command: expect.any(String), args: expect.any(Array) }, policy: "dev-safe", call: { name: "query", arguments: expect.any(Object) } };
+  expect(JSON.parse(example.exec(read(join(TEMPLATES, "bug-report.md")))![1]!)).toMatchObject(shape);
+  expect(JSON.parse(example.exec(read("PLAYBOOK.md"))![1]!)).toMatchObject(shape);
 });
 
 it("the code that the templates name is still in those files", () => {

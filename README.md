@@ -237,6 +237,10 @@ Servers in `~/.claude.json` are not changed unless you close Claude Code and add
 
 If you edit a config by hand, use full paths. On Windows, write them with `/`, as in `C:/code/project`. Wrap each server separately.
 
+### Update
+
+`init` and `wrap` write a fixed version into your configs, such as `mcp-breakwater@0.1.0`, so an update is your choice. To update, change that number and restart your client. Running `wrap` again does not change it.
+
 ### Start from a preset
 
 The `policy.yaml` from `init` builds on `dev-safe`, one of three presets:

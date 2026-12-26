@@ -20,6 +20,8 @@ npm test
 | `npm run test:integration` | Builds the CLI and runs it as a real process | 1 min |
 | `npm run test:install` | Installs it through `npx` as a new user would. Needs the network | 30 s |
 | `npm run bench` | Measures the time added to calls | 75 s |
+| `npm run replay` | Repeats a reported call. See [the playbook](PLAYBOOK.md#reproduce-a-problem-with-a-server) | seconds |
+| `npm run scan` | Shows what would be masked in a folder. See [the playbook](PLAYBOOK.md#add-a-detector) | seconds |
 | `npm run demo` | Sets up a [demo database](examples/demo-sandbox/README.md) to try things on | seconds |
 
 To run one test file: `npm run test:unit -- tests/unit/sql.test.ts`. Do not run two integration runs at once, because each one rebuilds `dist`.
@@ -63,6 +65,8 @@ Integration tests use real processes and a real SQLite file, without mocks. Do n
 - Keep each one to a single topic, and say what a user will notice.
 - Run `npm run typecheck` and `npm test` first. CI repeats them on Windows, macOS and Linux, with Node.js 20 and 22.
 - For anything large, open an issue first, so that no work is wasted.
+
+Reproducing a bug, adding a detector or making a release? [PLAYBOOK.md](PLAYBOOK.md) has a checklist for each.
 
 New here? Look for the label [good first issue](https://github.com/Krishna-asi/mcp-breakwater/labels/good%20first%20issue).
 
