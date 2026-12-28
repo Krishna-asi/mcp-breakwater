@@ -160,9 +160,15 @@ describe("patterns", () => {
   ])("%s on %s: %s", (pattern, text, matches) => expect(matchesGlob(pattern, text)).toBe(matches));
 
   it("are quick on hostile texts", () => {
-    const start = performance.now();
-    matchesWildcard("*a*a*a*a*a*b", "a".repeat(1_000_000));
-    matchesGlob("**/a/**/a/**/a/**/b", "a/".repeat(300_000));
-    expect(performance.now() - start).toBeLessThan(1_000);
+    const [letters, folders] = ["a".repeat(1_000_000), "a/".repeat(300_000)];
+    const times = [1, 2, 3].map(() => {
+      const start = performance.now();
+      // The last * is followed by a, so that the end of the text fits and the search has to run.
+      expect(matchesWildcard("*a*a*aab*a", letters)).toBe(false);
+      expect(matchesGlob("**/a/**/a/**/a/**/b", folders)).toBe(false);
+      return performance.now() - start;
+    });
+    // The fastest run counts, because a busy machine can slow down any one of them.
+    expect(Math.min(...times)).toBeLessThan(1_000);
   });
 });

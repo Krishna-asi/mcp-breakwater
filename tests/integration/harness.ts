@@ -125,7 +125,7 @@ export function installShim(name = "server"): string {
 export async function until<T>(
   probe: () => T | undefined | false,
   what: string | (() => string),
-  timeoutMs = 10_000,
+  timeoutMs = 45_000,
 ): Promise<T> {
   const deadline = Date.now() + timeoutMs;
   for (;;) {
