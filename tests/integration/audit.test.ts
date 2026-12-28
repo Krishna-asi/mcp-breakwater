@@ -106,7 +106,7 @@ describe("the log", () => {
   });
 
   it("records what became of a call that needs approval", async () => {
-    const { proxy, records } = start();
+    const { proxy, records } = start({ policy: POLICY.replace("approval_timeout_seconds: 1", "approval_timeout_seconds: 4") });
     const run = join(homedir(), ".mcp-breakwater", "run");
     const decide = async (path: string) => {
       const channel = await until(() => {
@@ -121,7 +121,7 @@ describe("the log", () => {
       );
     };
     proxy.write(call(1, "send"));
-    await new Promise((done) => setTimeout(done, 300));
+    await new Promise((done) => setTimeout(done, 3_000));
     await decide("/approve");
     await proxy.reply(1);
     proxy.write(call(2, "send"));
@@ -135,8 +135,9 @@ describe("the log", () => {
     await until(() => proxy.stderr.split("waits for approval").length === 6, "the fifth call");
     await proxy.close();
     expect(brief(records())).toEqual(["approved", "rejected", "timeout", "cancelled", "deny"].map((action) => `${action} send ask 0`));
-    // Waiting for the user is not the proxy's time.
-    for (const { latency_ms } of records()) expect(latency_ms).toBeLessThan(290);
+    // Waiting for the user is not the proxy's time. The first call waited 3 s and the third 4 s, which is
+    // much longer than a busy machine needs for the rest.
+    for (const { latency_ms } of records()) expect(latency_ms).toBeLessThan(2_900);
   });
 
   it("says what observe mode would have done, and still forwards everything", async () => {
