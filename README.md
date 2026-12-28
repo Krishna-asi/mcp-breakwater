@@ -1,23 +1,26 @@
 # mcp-breakwater
 
-**A local firewall for MCP servers: it blocks dangerous tool calls and masks personal data and keys before the model sees them.**
+**An MCP firewall that runs on your computer. It blocks dangerous tool calls, and redacts PII and API keys before the model sees them.** For Claude Code, Claude Desktop, Cursor and other MCP clients.
 
 [![CI](https://github.com/Krishna-asi/mcp-breakwater/actions/workflows/ci.yml/badge.svg)](https://github.com/Krishna-asi/mcp-breakwater/actions/workflows/ci.yml)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 [![Node.js 20 or later](https://img.shields.io/badge/node-%E2%89%A5%2020-brightgreen.svg)](#run-from-source)
 [![Open source](https://img.shields.io/badge/open-source-orange.svg)](CONTRIBUTING.md)
 
-```sh
-npx -y mcp-breakwater init
-```
-
-Run it in your project folder. It finds the MCP servers of Claude Desktop, Claude Code and Cursor, and puts itself in front of each one. It shows what it will change and asks first.
-
-> **Early version, not on npm yet.** Until it is, [run it from source](#run-from-source). A project can replace servers that start with `npx`, so use it only in projects you trust: see [the limits](#what-it-blocks-and-what-it-does-not).
-
 ![A terminal: a query returns customers with emails, SSNs and Stripe keys masked, a DELETE is blocked, and the audit log lists both calls](demo/demo.gif)
 
-A script plays the agent here, with made-up customers. The calls and answers are real: [record-demo.tape](demo/record-demo.tape) makes this recording, and `npm run demo` lets you try it.
+A script plays the agent here, with made-up customers. The calls and answers are real: [record-demo.tape](demo/record-demo.tape) makes this recording. Try it yourself, with Node.js 20 or later:
+
+```sh
+git clone https://github.com/Krishna-asi/mcp-breakwater.git
+cd mcp-breakwater
+npm ci
+npm run demo
+```
+
+The demo does not change your own configs. To protect your own servers, see [Run from source](#run-from-source).
+
+> **Early version, not on npm yet.** The `npx -y mcp-breakwater` commands on this page will work once it is. A project can replace servers that start with `npx`, so use it only in projects you trust: see [the limits](#what-it-blocks-and-what-it-does-not).
 
 - **No LLM and no cloud.** Parsers, patterns and your rules decide, on your computer.
 - **Any local MCP server.** One line in your client's config. The server does not change.
@@ -228,7 +231,7 @@ Then write `node /path/to/mcp-breakwater/dist/cli.js` wherever this page says `n
 
 ### Set up
 
-`init` creates `policy.yaml`, makes a backup of each config, and checks that everything works. Then restart your client.
+`init` finds the MCP servers of Claude Desktop, Claude Code and Cursor, and puts mcp-breakwater in front of each one. Run it in your project folder. It shows what it will change and asks first. It creates `policy.yaml`, makes a backup of each config, and checks that everything works. Then restart your client.
 
 | Command | What it does |
 |---|---|
