@@ -1,6 +1,6 @@
 # Progress
 
-Current phase: **Phase 4.** All milestones are done. Version 0.1.0 is on npm since 2026-12-27. macOS did not run in CI for it. Version 0.1.1 followed on 2026-12-28, with a new README and the same program. CI now asks for Intel Macs, because GitHub had no free Apple-chip ones. Updated 2026-12-28.
+Current phase: **Phase 4.** All milestones are done. Version 0.1.0 is on npm since 2026-12-27. macOS did not run in CI for it. Version 0.1.1 followed on 2026-12-28, with a new README and the same program. The program of 0.1.1 passes in CI on Ubuntu, Windows and macOS. CI now asks for Intel Macs, because GitHub had no free Apple-chip ones. Updated 2026-12-28.
 
 ## Milestones
 
@@ -26,12 +26,12 @@ Current phase: **Phase 4.** All milestones are done. Version 0.1.0 is on npm sin
 
 ## Tests
 
-| Suite | Now on Windows 11, Node 25.2.1 | `41f1385` in CI, Node 20 and 22 |
+| Suite | Now on Windows 11, Node 25.2.1 | `6ee28fa` in CI, Node 20 and 22 |
 |---|---|---|
-| Unit | 867 passed | Ubuntu: 842 passed, 25 skipped. Windows: 867 passed. macOS: not run |
-| Integration (real child processes) | 306 passed, 10 skipped | Ubuntu: 302 passed, 14 skipped. Windows: 306 passed, 10 skipped. macOS: not run |
+| Unit | 867 passed | Ubuntu: 842 passed, 25 skipped. Windows: 867 passed. macOS: 842 passed, 25 skipped |
+| Integration (real child processes) | 306 passed, 10 skipped | Ubuntu: 302 passed, 14 skipped. Windows: 306 passed, 10 skipped. macOS: 302 passed, 14 skipped |
 
-[Last CI run](https://github.com/Krishna-asi/mcp-breakwater/actions/runs/51910455637), on `41f1385`: Ubuntu and Windows passed. The two macOS jobs never started, in three attempts, because GitHub had no free macOS machine, so the run shows as failed. macOS last passed on [`319399d`](https://github.com/Krishna-asi/mcp-breakwater/actions/runs/51908809286), before `6b72571` (the Windows program lookup) and `1079861` (test timing). Those two are not tested on macOS yet.
+[Last full CI run](https://github.com/Krishna-asi/mcp-breakwater/actions/runs/52230887473), on `6ee28fa`: Ubuntu, Windows and macOS passed. Its program is the one in 0.1.1. The Macs have Intel processors and are slow, so some tests got more time first. On Apple chips, the tests last passed on [`319399d`](https://github.com/Krishna-asi/mcp-breakwater/actions/runs/51908809286), before 0.1.0.
 
 [The first CI run of M5](https://github.com/Krishna-asi/mcp-breakwater/actions/runs/51850821858), on `e1f3fc8`, passed on Ubuntu and macOS and failed on Windows. It found a real bug: the proxy crashed if `approve` asked about a call at the moment it was decided. This is fixed and has its own test.
 
