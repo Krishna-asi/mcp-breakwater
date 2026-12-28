@@ -16,6 +16,7 @@ export const DETECTORS = [
   "credit_card_luhn",
   "aws_access_key",
   "github_token",
+  "slack_token",
   "stripe_key",
   "anthropic_key",
   "openai_key",

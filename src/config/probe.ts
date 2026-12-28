@@ -135,6 +135,7 @@ function makeSamples(): Record<Detector, string> {
     credit_card_luhn: "4111111111111111",
     aws_access_key: `AKIA${letters(16, "ABCDEFGHIJKLMNOPQRSTUVWXYZ")}`,
     github_token: `ghp_${mixed(36)}`,
+    slack_token: `xoxb-${mixed(12)}-${mixed(13)}-${mixed(24)}`,
     stripe_key: `sk_live_${mixed(24)}`,
     anthropic_key: `sk-ant-api03-${mixed(64)}${mixed(29)}AA`,
     openai_key: `sk-${mixed(48)}`,
