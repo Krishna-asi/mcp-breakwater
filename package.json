@@ -1,7 +1,7 @@
 {
   "name": "mcp-breakwater",
-  "version": "0.1.0",
-  "description": "Local, deterministic MCP proxy that enforces tool policies and masks PII and secrets. No LLM calls.",
+  "version": "0.1.1",
+  "description": "MCP firewall and security proxy for Claude Code, Claude Desktop and Cursor. Blocks dangerous tool calls, redacts PII and API keys, and lets agents only read your databases. Local, no LLM.",
   "license": "Apache-2.0",
   "repository": {
     "type": "git",

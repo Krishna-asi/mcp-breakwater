@@ -1,6 +1,6 @@
 # Progress
 
-Current phase: **Phase 4.** All milestones are done. Version 0.1.0 is on npm since 2026-12-27. macOS did not run in CI for it. Updated 2026-12-27.
+Current phase: **Phase 4.** All milestones are done. Version 0.1.0 is on npm since 2026-12-27. macOS did not run in CI for it. Version 0.1.1 is prepared: only the README and the npm description change. Updated 2026-12-27.
 
 ## Milestones
 
