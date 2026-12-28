@@ -1,31 +1,46 @@
-# mcp-breakwater
+# mcp-breakwater: MCP firewall and PII redaction proxy
 
-**An MCP firewall that runs on your computer. It blocks dangerous tool calls, and redacts PII and API keys before the model sees them.** For Claude Code, Claude Desktop, Cursor and other MCP clients.
+**mcp-breakwater is an open-source firewall for MCP servers. It blocks dangerous tool calls, and redacts PII and API keys before the AI model sees them.** It runs on your computer, and works with Claude Code, Claude Desktop, Cursor and other MCP (Model Context Protocol) clients.
 
+[![npm version](https://img.shields.io/npm/v/mcp-breakwater.svg)](https://www.npmjs.com/package/mcp-breakwater)
 [![CI](https://github.com/Krishna-asi/mcp-breakwater/actions/workflows/ci.yml/badge.svg)](https://github.com/Krishna-asi/mcp-breakwater/actions/workflows/ci.yml)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
-[![Node.js 20 or later](https://img.shields.io/badge/node-%E2%89%A5%2020-brightgreen.svg)](#use)
+[![Node.js 20 or later](https://img.shields.io/badge/node-%E2%89%A5%2020-brightgreen.svg)](#how-to-use-it)
 [![Open source](https://img.shields.io/badge/open-source-orange.svg)](CONTRIBUTING.md)
-
-![A terminal: a query returns customers with emails, SSNs and Stripe keys masked, a DELETE is blocked, and the audit log lists both calls](demo/demo.gif)
-
-A script plays the agent here, with made-up customers. The calls and answers are real: [record-demo.tape](demo/record-demo.tape) makes this recording.
 
 ```sh
 npx -y mcp-breakwater init
 ```
 
-Run it in your project folder, with Node.js 20 or later. It shows what it will change and asks first, and `npx -y mcp-breakwater wrap --undo` takes it back.
+![mcp-breakwater, an MCP firewall, in a terminal: a query returns customers with emails, SSNs and Stripe keys masked, a DELETE is blocked, and the audit log lists both calls](demo/demo.gif)
+
+A script plays the agent here, with made-up customers. The calls and answers are real: [record-demo.tape](demo/record-demo.tape) makes this recording.
+
+- **Read-only databases.** A SQL parser lets an agent query Postgres, MySQL and SQLite, but not change them.
+- **PII and secrets redacted.** Emails, phone numbers, SSNs, card numbers and API keys are masked in every response.
+- **Files stay in the project.** File tools are kept away from `.env`, SSH keys and folders outside it.
+- **You approve the rest.** Calls that delete, merge or post can wait for your yes.
+- **No LLM and no cloud.** Parsers, patterns and your rules decide, on your computer. If a check fails or nobody answers, the call is blocked.
 
 > **Early version.** A project can replace servers that start with `npx`, so use it only in projects you trust: see [the limits](#what-it-blocks-and-what-it-does-not).
 
-- **No LLM and no cloud.** Parsers, patterns and your rules decide, on your computer.
-- **Any local MCP server.** One line in your client's config. The server does not change.
-- **Denies when in doubt.** If a check fails or nobody answers, the call is blocked.
+**Contents:** [How it works](#how-it-works) · [How to use it](#how-to-use-it) · [Use cases](#use-cases) · [What it blocks](#what-it-blocks-and-what-it-does-not) · [Speed](#speed) · [Commands and presets](#commands-and-presets) · [Your own rules](#write-your-own-rules) · [When something is blocked](#when-something-is-blocked) · [FAQ](#faq) · [Contributing](#contributing)
 
-**Contents:** [Before and after](#before-and-after) · [Use cases](#use-cases) · [What it blocks](#what-it-blocks-and-what-it-does-not) · [Speed](#speed) · [Use](#use) · [Your own rules](#write-your-own-rules) · [When something is blocked](#when-something-is-blocked) · [Contributing](#contributing)
+## How it works
 
-## Before and after
+An MCP server gives an AI agent tools, such as running SQL or reading files. mcp-breakwater sits between the client and the server, and checks both directions:
+
+```
+Claude Code, Claude Desktop, Cursor
+        |  tool call                    ^  response, with PII and keys masked
+        v                               |
+  mcp-breakwater:  allow, deny or ask you
+        |  allowed calls only           ^  response
+        v                               |
+   MCP server:  database, files, GitHub, ...
+```
+
+The server does not change. In your client's config, mcp-breakwater goes in front of its command:
 
 ```diff
  "db": {
@@ -36,13 +51,63 @@ Run it in your project folder, with Node.js 20 or later. It shows what it will c
  }
 ```
 
-Everything after `--` is the server's own command. `init` makes this change for you, and `wrap --undo` takes it back.
+Everything after `--` is the server's own command. `init` makes this change for you.
+
+## How to use it
+
+You need Node.js 20 or later, on Windows, macOS or Linux, and at least one MCP server in Claude Code, Claude Desktop or Cursor. To see it work without one, [try the demo](#try-the-demo).
+
+**1. Protect your servers.** Run this in your project folder:
+
+```sh
+npx -y mcp-breakwater init
+```
+
+It finds your MCP servers, shows what it will change, and asks first. Then it creates `policy.yaml`, makes a backup of each config, and starts each server once to check it:
+
+```
+Wrapped 1 server in Claude Code (.mcp.json).
+Checking...
+  ok    policy /path/to/project/policy.yaml
+        valid, test secrets masked, blocked call stopped
+  ok    shop, Claude Code (.mcp.json)
+        protected, started, 3 tools
+Restart Claude Code to use the change.
+```
+
+**Did you add your servers with `claude mcp add`?** They are probably in `~/.claude.json`, which `init` leaves alone. Close Claude Code first, then run this in PowerShell or a macOS or Linux terminal:
+
+```sh
+npx -y mcp-breakwater init --config "$HOME/.claude.json"
+```
+
+**2. Restart your client,** and use your tools as before.
+
+**3. See that it works.** Ask the agent for something with an email address in it, such as a customer from your database. It gets `[REDACTED:EMAIL]`. To see a blocked `DELETE`, use [the demo](#try-the-demo) and not your own data. The log shows each call, and whether it was allowed or denied:
+
+```sh
+npx -y mcp-breakwater audit --tail 20
+```
+
+**4. Approve calls that wait for you.** Tools named like `delete_*` need your yes. Keep this open in a second terminal, and answer within 30 seconds:
+
+```sh
+npx -y mcp-breakwater approve
+```
+
+**5. Fit the rules to your tools.** Start from a [use case](#use-cases) below, or [write your own rules](#write-your-own-rules) in `policy.yaml`. Restart your client after a change.
+
+**To remove it,** run this in the same folder, with the same `--config` if you used one. It puts your servers' own commands back:
+
+```sh
+npx -y mcp-breakwater wrap --undo
+```
 
 ## Use cases
 
 Each policy below is a file in [examples/policies](examples/policies), and [tests](tests/integration/examples.test.ts) run it in front of a real server. Copy one, adjust the names, and pass it with `--policy`. All of them mask personal data and keys in responses.
 
-### 1. Let an agent query your database, but not change it
+### 1. Make a Postgres, MySQL or SQLite MCP server read-only
 
 For Postgres, MySQL and SQLite servers, such as DBHub. A SQL parser lets only a single `SELECT` through, so comments, stacked statements and `WITH ... DELETE` do not get past it. Emails, phone numbers and SSNs in the rows are masked. [database.yaml](examples/policies/database.yaml):
 
@@ -65,7 +130,7 @@ rules:
     action: allow
 ```
 
-### 2. Keep file access in the project, and away from secrets
+### 2. Keep the filesystem MCP server away from .env and other secrets
 
 For the filesystem server. Paths are resolved first, so `../`, links and `%2e` do not help. If a key was copied into a log or a source file, it is masked. Put the policy in your project folder. [files.yaml](examples/policies/files.yaml):
 
@@ -92,7 +157,7 @@ rules:
     action: require_approval
 ```
 
-### 3. Approve what others will see
+### 3. Approve GitHub, Slack and Linear actions first
 
 For GitHub, Linear and Slack servers. Reading works as usual. Everything else waits until you approve it with `npx -y mcp-breakwater approve` in a terminal, and is denied if you do not. [saas-approval.yaml](examples/policies/saas-approval.yaml):
 
@@ -139,7 +204,7 @@ rules:
 
 A page can still redirect, and a browser follows links and loads other sites by itself. This checks only the address in the call.
 
-### 5. Try it without breaking anything
+### 5. Log what would be blocked, without blocking it
 
 For servers you already use. In observe mode, every call passes, and a local log shows what would have been blocked, as `would_deny`. [observe.yaml](examples/policies/observe.yaml):
 
@@ -209,7 +274,7 @@ Time added to a whole tool call, measured between real processes on a laptop (In
 
 These are for calls that follow each other. After a pause, the laptop slows down, and a SQL check with a preset took 6.2 ms, or 11.7 ms at p99. `npm run bench` measures it on your computer, and [PROGRESS.md](PROGRESS.md#benchmarks) has all results.
 
-## Use
+## Commands and presets
 
 ### Try the demo
 
@@ -224,19 +289,18 @@ npm run demo
 
 You can then open it in Claude Code or Cursor: see [the demo's guide](examples/demo-sandbox/README.md).
 
-### Set up
-
-`init` finds the MCP servers of Claude Desktop, Claude Code and Cursor, and puts mcp-breakwater in front of each one. Run it in your project folder. It shows what it will change and asks first. It creates `policy.yaml`, makes a backup of each config, and checks that everything works. Then restart your client.
+### Commands
 
 | Command | What it does |
 |---|---|
+| `init` | Sets up everything, as in [How to use it](#how-to-use-it) |
 | `init --client cursor` | Sets up only one client: `claude-desktop`, `claude-code` or `cursor` |
 | `wrap --dry-run` | Shows what would change |
 | `wrap my-server` | Protects one server, with the `policy.yaml` in this folder |
 | `wrap --undo` | Puts your servers' own commands back |
 | `doctor` | Checks the policy, the configs and the protected servers |
-
-Servers in `~/.claude.json` are not changed unless you close Claude Code and add `--config ~/.claude.json`.
+| `approve` | Asks you about calls that [need approval](#approve-calls) |
+| `audit` | Shows [what happened](#see-what-happened) |
 
 If you edit a config by hand, use full paths. On Windows, write them with `/`, as in `C:/code/project`. A server file in the current folder needs `./` before its name. Wrap each server separately.
 
@@ -368,6 +432,36 @@ The model gets an error that names the rule, the argument, the reason and what t
 | `-31002` | The call was not approved | Run `approve`, then try again |
 
 Run `audit --blocked` to see all of them.
+
+## FAQ
+
+### What is an MCP firewall?
+
+A program between an AI agent and its MCP servers. It checks each tool call against your rules before the server gets it, and can change or block what comes back. mcp-breakwater is one that runs on your computer, for servers that start with a command.
+
+### How do I stop Claude Code or Cursor from changing my database?
+
+Put mcp-breakwater in front of the database's MCP server, with [this policy](#1-make-a-postgres-mysql-or-sqlite-mcp-server-read-only). Only a single `SELECT` gets through. Use a read-only database user as well, because a function of your own can still write.
+
+### How do I hide PII and API keys from an AI model?
+
+Every response of a protected MCP server is searched for [known formats](SPEC.md#6-egress-redaction), and each match becomes a label such as `[REDACTED:SSN]`. Names, street addresses and most passwords are not found. What you type or paste yourself, and what the client reads with its own tools, does not go through mcp-breakwater.
+
+### Does it stop prompt injection?
+
+No, it does not detect it. It limits what a tricked agent can do through the servers you protect.
+
+### Does it send my data anywhere?
+
+No. It has no cloud, no account and no telemetry. `npx` downloads the package from npm. Your MCP servers and your AI client still send what they always do.
+
+### Which clients and servers work?
+
+`init` sets up Claude Code, Claude Desktop and Cursor. In other clients that start MCP servers with a command, add it to the config by hand, as [shown above](#how-it-works). So far, only the connection to Claude Code was tried. Remote servers need a bridge such as [mcp-remote](https://github.com/geelen/mcp-remote), which was not tried.
+
+### Is it free?
+
+Yes. It is open source, under the [Apache-2.0](LICENSE) license.
 
 ## Contributing
 
