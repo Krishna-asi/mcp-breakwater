@@ -1,6 +1,6 @@
 # Progress
 
-Current phase: **Phase 4.** All milestones are done. Version 0.1.0 is on npm since 2026-12-27. macOS did not run in CI for it. Version 0.1.1 is prepared: only the README and the npm description change. Updated 2026-12-27.
+Current phase: **Phase 4.** All milestones are done. Version 0.1.0 is on npm since 2026-12-27. macOS did not run in CI for it. Version 0.1.1 followed on 2026-12-28, with a new README and the same program. CI now asks for Intel Macs, because GitHub had no free Apple-chip ones. Updated 2026-12-28.
 
 ## Milestones
 
