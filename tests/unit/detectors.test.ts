@@ -170,6 +170,24 @@ const EXAMPLES: Record<Detector, Examples> = {
     ],
     keeps: ["ghp_short github_pat_example my_ghp_token ghost_writer_and_more_than_forty_letters_here"],
   },
+  slack_token: {
+    tag: "SLACK_TOKEN",
+    masks: [
+      `«${keys.slack}»`,
+      `Bearer «${keys.slack}»`,
+    ],
+    tricks: [
+      `«${wide(keys.slack)}»`,
+      `«${keys.slack.slice(0, 12)}​${keys.slack.slice(12)}»`,
+      String.raw`
+«${keys.slack}»`,
+    ],
+    keeps: [
+      "xoxb-short",
+      "xoxb-123456789012-1234567890123-short",
+      "xoxbanana-not-a-token",
+    ],
+  },
   stripe_key: {
     tag: "STRIPE_KEY",
     masks: [`«${keys.stripe}» «${keys.stripeRestricted}» «${keys.stripeWebhook}» «sk_test_${random("test", 24)}» «sk_org_live_${random("org", 24)}»`],
@@ -242,7 +260,7 @@ const EXAMPLES: Record<Detector, Examples> = {
   high_entropy: {
     tag: "HIGH_ENTROPY",
     masks: [
-      `«${random("a", 32)}» «${random("b", 40)}» «${random("c", 64)}» «${keys.slack}»`,
+      `«${random("a", 32)}» «${random("b", 40)}» «${random("c", 64)}»`,
       `password: "«${random("d", 40)}»", session_id=«${random("e", 40)}», secret «${random("f", 48, "0123456789abcdef")}»`,
       `https://example.com/Shared_files/v2/«${random("g", 43)}»/Download/3?key=«${random("h", 40)}»`,
     ],

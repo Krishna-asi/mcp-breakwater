@@ -173,6 +173,10 @@ const AWS_SECRET = new RegExp(
     String.raw`[^${WORD}\n]{1,12}?(${atLeast(40, BASE64)}={0,2})`,
   "giu",
 );
+const SLACK_TOKEN = secret(
+  `xox[baprs]-[0-9]{12}-[0-9]{13}-${atLeast(24, ALNUM)}`,
+);
+
 const GITHUB_TOKEN = secret(
   `gh[pour]_${atLeast(36, ALNUM)}`,
   // Installation tokens can hold a JWT, with its dots and dashes.
@@ -385,6 +389,7 @@ const SECRETS: Group = {
   private_key_pem: ["PRIVATE_KEY", findPrivateKeys],
   aws_access_key: ["AWS_KEY", all(pattern(AWS_KEY), pattern(AWS_SECRET))],
   github_token: ["GITHUB_TOKEN", pattern(GITHUB_TOKEN)],
+  slack_token: ["SLACK_TOKEN", pattern(SLACK_TOKEN)],
   stripe_key: ["STRIPE_KEY", pattern(STRIPE_KEY)],
   anthropic_key: ["ANTHROPIC_KEY", pattern(ANTHROPIC_KEY)],
   openai_key: ["OPENAI_KEY", pattern(OPENAI_KEY)],
