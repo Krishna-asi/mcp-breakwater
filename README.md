@@ -4,23 +4,20 @@
 
 [![CI](https://github.com/Krishna-asi/mcp-breakwater/actions/workflows/ci.yml/badge.svg)](https://github.com/Krishna-asi/mcp-breakwater/actions/workflows/ci.yml)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
-[![Node.js 20 or later](https://img.shields.io/badge/node-%E2%89%A5%2020-brightgreen.svg)](#run-from-source)
+[![Node.js 20 or later](https://img.shields.io/badge/node-%E2%89%A5%2020-brightgreen.svg)](#use)
 [![Open source](https://img.shields.io/badge/open-source-orange.svg)](CONTRIBUTING.md)
 
 ![A terminal: a query returns customers with emails, SSNs and Stripe keys masked, a DELETE is blocked, and the audit log lists both calls](demo/demo.gif)
 
-A script plays the agent here, with made-up customers. The calls and answers are real: [record-demo.tape](demo/record-demo.tape) makes this recording. Try it yourself, with Node.js 20 or later:
+A script plays the agent here, with made-up customers. The calls and answers are real: [record-demo.tape](demo/record-demo.tape) makes this recording.
 
 ```sh
-git clone https://github.com/Krishna-asi/mcp-breakwater.git
-cd mcp-breakwater
-npm ci
-npm run demo
+npx -y mcp-breakwater init
 ```
 
-The demo does not change your own configs. To protect your own servers, see [Run from source](#run-from-source).
+Run it in your project folder, with Node.js 20 or later. It shows what it will change and asks first, and `npx -y mcp-breakwater wrap --undo` takes it back.
 
-> **Early version, not on npm yet.** The `npx -y mcp-breakwater` commands on this page will work once it is. A project can replace servers that start with `npx`, so use it only in projects you trust: see [the limits](#what-it-blocks-and-what-it-does-not).
+> **Early version.** A project can replace servers that start with `npx`, so use it only in projects you trust: see [the limits](#what-it-blocks-and-what-it-does-not).
 
 - **No LLM and no cloud.** Parsers, patterns and your rules decide, on your computer.
 - **Any local MCP server.** One line in your client's config. The server does not change.
@@ -214,20 +211,18 @@ These are for calls that follow each other. After a pause, the laptop slows down
 
 ## Use
 
-### Run from source
+### Try the demo
 
-You need Node.js 20 or later, on Windows, macOS or Linux.
+It sets up a small shop database with made-up customers, and shows the same calls with and without mcp-breakwater. It does not change your own configs.
 
 ```sh
 git clone https://github.com/Krishna-asi/mcp-breakwater.git
 cd mcp-breakwater
 npm ci
-npm run build
+npm run demo
 ```
 
-Then write `node /path/to/mcp-breakwater/dist/cli.js` wherever this page says `npx -y mcp-breakwater`. In a client config, that is `"command": "node"`, with the path as the first of the `args` in place of `"-y", "mcp-breakwater"`. Keep the folder where it is, because your configs point to it.
-
-`npm run demo` sets up a small shop database with made-up customers, and shows the same calls with and without mcp-breakwater. You can then open it in Claude Code or Cursor: see [the demo's guide](examples/demo-sandbox/README.md). It does not change your own configs.
+You can then open it in Claude Code or Cursor: see [the demo's guide](examples/demo-sandbox/README.md).
 
 ### Set up
 

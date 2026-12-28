@@ -10,7 +10,7 @@ We aim to acknowledge reports within 3 business days and to agree on a disclosur
 
 ## Supported versions
 
-No version has been released yet. After the first release, fixes will go into the latest 0.x version.
+Fixes go into the latest 0.x version. Older versions do not get them.
 
 ## What counts
 

@@ -1,6 +1,6 @@
 # Progress
 
-Current phase: **Phase 4.** All milestones are done. The package is not released yet. Updated 2026-12-25.
+Current phase: **Phase 4.** All milestones are done. Version 0.1.0 is prepared, but not on npm yet. Updated 2026-12-25.
 
 ## Milestones
 
@@ -145,14 +145,12 @@ mcp-breakwater itself comes from a registry on the same computer, because it is 
 - **Presets will block about 3 in 10 ordinary PostgreSQL queries,** because their SQL has to pass the check for all three databases. In a sample of 20, it blocked 6, such as those with `ILIKE` or `interval '7 days'`. The config in SPEC.md section 3 is affected. Proposal, not built because it needs a decision: take the database from the server's connection string, such as `postgresql://`.
 - `CLAUDE.md` still uses the old name `mcp-guard`.
 - `npm ci` warns on Node 20 that `@hono/node-server` needs Node 22.12. It comes with the MCP SDK, which only the tests use, and the parts they use do not load it.
-- `package.json` is marked `private` to prevent an accidental publish. Remove at release.
 
 ## For later milestones
 
 **Before the release**
 
-- Try the policy for databases with the real DBHub. In M15, `init` started DBHub without a database behind it, and got no answer within 60 s. The cause is not known: it may be the missing database or a slow first download.
-- The README opens with the demo from a clone, because `npx -y mcp-breakwater init` works only once the package is on npm. Then open with that command, and remove the note about npm and the section "Run from source".
+- Done on 2026-12-27: the policy for databases was tried with the real DBHub 2.7.0 and its SQLite sample database, on Windows. Reads passed with emails masked, and `DELETE`, a stacked `DROP` and `WITH ... DELETE` were blocked. Not tried with PostgreSQL or MySQL. Why it gave no answer within 60 s in M15 is still not known.
 - The config in SPEC.md section 3 still uses `@modelcontextprotocol/server-postgres`, which is archived. The README uses DBHub, which is maintained.
 
 ## Notes

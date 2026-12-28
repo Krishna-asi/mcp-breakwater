@@ -1,9 +1,12 @@
 {
   "name": "mcp-breakwater",
-  "version": "0.0.0",
-  "private": true,
+  "version": "0.1.0",
   "description": "Local, deterministic MCP proxy that enforces tool policies and masks PII and secrets. No LLM calls.",
   "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Krishna-asi/mcp-breakwater.git"
+  },
   "type": "module",
   "engines": {
     "node": ">=20"
@@ -35,7 +38,11 @@
     "mcp",
     "model-context-protocol",
     "security",
+    "mcp-security",
     "firewall",
+    "claude-code",
+    "claude-desktop",
+    "cursor",
     "pii",
     "redaction",
     "proxy"
